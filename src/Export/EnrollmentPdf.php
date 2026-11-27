@@ -71,6 +71,12 @@ final class EnrollmentPdf {
 	 */
 	private float $photo_bottom = 0;
 	/**
+	 * Logo en JPEG, o cadena vacía.
+	 *
+	 * @var string
+	 */
+	private string $logo = '';
+	/**
 	 * Genera el PDF; con ID 0 produce el formato en blanco.
 	 *
 	 * @param Form                $form Esquema.
@@ -85,6 +91,7 @@ final class EnrollmentPdf {
 			'primary' => PdfDesign::rgb( $this->design['primary_color'] ),
 			'accent'  => PdfDesign::rgb( $this->design['accent_color'] ),
 		);
+		$this->logo   = PdfDesign::logo( $this->design['logo_id'] );
 		$this->title  = '' !== $this->design['title'] ? $this->design['title'] : wp_strip_all_tags( get_bloginfo( 'name' ) );
 		$blank        = 0 === (int) ( $entry['id'] ?? 0 );
 		$this->header( $form, $entry, $blank );
@@ -104,6 +111,8 @@ final class EnrollmentPdf {
 		$this->pdf->page();
 		++$this->page;
 		$this->photo_bottom = 0;
+		if ( '' !== $this->logo && $this->design['watermark'] ) {
+			$this->pdf->photo( $this->logo, 126, 216, 360, 360, 0.07 ); }
 		foreach ( array_slice( $this->pdf->wrap( $this->design['footer'], 460, 7.5 ), 0, 2 ) as $index => $line ) {
 			$this->pdf->text( $line, self::LEFT, 764 + $index * 10, 7.5, self::MUTED ); }
 		$number = __( 'Página', 'toolsbox-registros' ) . ' ' . $this->page;
@@ -160,7 +169,7 @@ final class EnrollmentPdf {
 			--$size; }
 		$title = $this->fit( $title, self::WIDTH, $size );
 		$this->pdf->text( $title, ( 612 - $this->pdf->width( $title, $size ) ) / 2, 22 + $size * 0.36, $size, '1 1 1', true );
-		$logo  = PdfDesign::logo( $this->design['logo_id'] );
+		$logo  = $this->logo;
 		$width = self::WIDTH;
 		if ( '' !== $logo ) {
 			$this->pdf->photo( $logo, self::LEFT + self::WIDTH - 96, 54, 96, 96 );
@@ -242,6 +251,8 @@ final class EnrollmentPdf {
 		$framed = $framed && $this->design['photo_box'];
 		$row    = array();
 		$used   = 0.0;
+		$group  = array();
+		$taken  = 0.0;
 		$first  = true;
 		foreach ( $fields as $field ) {
 			$type = $field->get( 'type' );
@@ -252,10 +263,16 @@ final class EnrollmentPdf {
 				'half'  => 0.5,
 				'third' => 1 / 3,
 			)[ $field->get( 'width' ) ] ?? 1.0;
+			$grouped  = ! $is_input && $share < 1 && ! in_array( $type, array( 'heading', 'consent' ), true );
 			if ( array() !== $row && ( ! $is_input || $used + $share > 1.001 ) ) {
 				$this->input_row( $row );
 				$row  = array();
 				$used = 0.0;
+			}
+			if ( array() !== $group && ( ! $grouped || $taken + $share > 1.001 ) ) {
+				$this->option_columns( $group );
+				$group = array();
+				$taken = 0.0;
 			}
 			if ( 'heading' === $type ) {
 				$this->open_box( (string) $field->get( 'label' ) );
@@ -277,11 +294,21 @@ final class EnrollmentPdf {
 				$used += $share;
 			} else {
 				$selected = array_map( 'strval', is_array( $stored ) ? $stored : ( null === $stored ? array() : array( $stored ) ) );
-				$this->options( (string) $field->get( 'label' ), $field->get( 'options' ), $selected );
+				$choice   = array( (string) $field->get( 'label' ), $field->get( 'options' ), $selected, $share );
+				if ( $grouped ) {
+					$group[] = $choice;
+					$taken  += $share;
+				} else {
+					$total = $this->inner_width();
+					$this->ensure( min( 120, $this->options( $choice, self::LEFT + 10, $total, false ) ) );
+					$this->options( $choice, self::LEFT + 10, $total, true );
+				}
 			}
 		}
 		if ( array() !== $row ) {
 			$this->input_row( $row ); }
+		if ( array() !== $group ) {
+			$this->option_columns( $group ); }
 		$this->close_box();
 	}
 	/**
@@ -349,39 +376,159 @@ final class EnrollmentPdf {
 		$this->y += $height;
 	}
 	/**
-	 * Todas las opciones de un campo con casillas, marcando las elegidas.
+	 * Campos de opciones de medio o tercio de ancho, uno junto a otro.
 	 *
-	 * @param string                         $label Etiqueta del campo.
-	 * @param array<int,array<string,mixed>> $options Opciones.
-	 * @param array<string>                  $selected Valores elegidos.
+	 * @param array<array{0:string,1:array<int,array<string,mixed>>,2:array<string>,3:float}> $group Campos.
 	 * @return void
 	 */
-	private function options( string $label, array $options, array $selected ): void {
-		$label = $this->fit( mb_strtoupper( $label ), self::WIDTH - 40, 7.5 );
-		$this->ensure( 34 );
-		$this->pdf->rectangle( self::LEFT + 10, $this->y - 10, $this->pdf->width( $label, 7.5 ) + 14, 14, $this->colors['primary'] );
-		$this->pdf->text( $label, self::LEFT + 17, $this->y, 7.5, '1 1 1', true );
-		$this->y += 16;
-		$columns  = count( $options ) <= 2 ? 2 : 3;
-		$width    = $this->inner_width() / $columns;
-		foreach ( array_chunk( $options, $columns ) as $chunk ) {
-			$prepared = array();
-			$height   = 0;
-			foreach ( $chunk as $option ) {
-				$lines      = $this->pdf->wrap( (string) $option['label'], $width - 22, 8.5 );
-				$prepared[] = $lines;
-				$height     = max( $height, count( $lines ) * 11 + 6 );
-			}
-			$this->ensure( $height );
-			foreach ( $chunk as $index => $option ) {
-				$x = self::LEFT + 10 + $index * $width;
-				$this->checkbox( $x, in_array( (string) $option['value'], $selected, true ) );
-				foreach ( $prepared[ $index ] as $number => $line ) {
-					$this->pdf->text( $line, $x + 14, $this->y + $number * 11, 8.5 ); }
-			}
-			$this->y += $height;
+	private function option_columns( array $group ): void {
+		$total  = $this->inner_width();
+		$height = 0;
+		foreach ( $group as $choice ) {
+			$height = max( $height, $this->options( $choice, 0, $total * $choice[3] - 12, false ) ); }
+		// Mide el grupo completo antes de dibujarlo para no separarlo entre páginas.
+		$this->ensure( $height );
+		$total  = $this->inner_width();
+		$start  = $this->y;
+		$x      = self::LEFT + 10;
+		$bottom = $start;
+		foreach ( $group as $choice ) {
+			$this->y = $start;
+			$this->options( $choice, $x, $total * $choice[3] - 12, true );
+			$bottom = max( $bottom, $this->y );
+			$x     += $total * $choice[3];
 		}
-		$this->y += 6;
+		$this->y = $bottom;
+	}
+	/**
+	 * Todas las opciones de un campo con casillas, marcando las elegidas.
+	 *
+	 * Si todas las etiquetas tienen la forma «Fila | Opción», se dibuja una cuadrícula.
+	 *
+	 * @param array{0:string,1:array<int,array<string,mixed>>,2:array<string>,3:float} $choice Etiqueta, opciones, elegidas y proporción.
+	 * @param float                                                                    $x Izquierda.
+	 * @param float                                                                    $total Ancho disponible.
+	 * @param bool                                                                     $draw Dibuja; si es falso solo mide.
+	 * @return float Altura ocupada.
+	 */
+	private function options( array $choice, float $x, float $total, bool $draw ): float {
+		list( $label, $options, $selected ) = $choice;
+		$label                              = $this->fit( mb_strtoupper( $label ), $total - 14, 7.5 );
+		$start                              = $this->y;
+		$height                             = 16;
+		if ( $draw ) {
+			$this->ensure( 34 );
+			$start = $this->y;
+			$this->pdf->rectangle( $x, $this->y - 10, $this->pdf->width( $label, 7.5 ) + 14, 14, $this->colors['primary'] );
+			$this->pdf->text( $label, $x + 7, $this->y, 7.5, '1 1 1', true );
+			$this->y += 16;
+		}
+		$grid = array() !== $options && count( $options ) === count(
+			array_filter(
+				$options,
+				static function ( array $option ): bool {
+					$parts = array_map( 'trim', explode( '|', (string) $option['label'], 2 ) );
+					return 2 === count( $parts ) && '' !== $parts[0] && '' !== $parts[1];
+				}
+			)
+		);
+		$rows = $grid ? $this->grid_rows( $options, $selected, $total ) : $this->list_rows( $options, $selected, $total );
+		foreach ( $rows as $index => $row ) {
+			$height += $row['height'];
+			if ( ! $draw ) {
+				continue; }
+			$this->ensure( $row['height'] );
+			if ( $grid && 1 === $index % 2 ) {
+				$this->pdf->rectangle( $x - 4, $this->y - 11, $total + 8, $row['height'], '0.93 0.93 0.93' ); }
+			foreach ( $row['cells'] as $cell ) {
+				if ( null !== $cell['checked'] ) {
+					$this->checkbox( $x + $cell['x'], $cell['checked'] ); }
+				foreach ( $cell['lines'] as $number => $line ) {
+					$this->pdf->text( $line, $x + $cell['x'] + ( null === $cell['checked'] ? 0 : 14 ), $this->y + $number * 11, 8.5, self::TEXT, null === $cell['checked'] ); }
+			}
+			$this->y += $row['height'];
+		}
+		if ( $draw ) {
+			$this->y += 6;
+			return $this->y - $start;
+		}
+		return $height + 6;
+	}
+	/**
+	 * Opciones en columnas, de izquierda a derecha.
+	 *
+	 * @param array<int,array<string,mixed>> $options Opciones.
+	 * @param array<string>                  $selected Valores elegidos.
+	 * @param float                          $total Ancho disponible.
+	 * @return array<int,array{height:float,cells:array<int,array{x:float,lines:array<string>,checked:?bool}>}>
+	 */
+	private function list_rows( array $options, array $selected, float $total ): array {
+		$columns = max( 1, min( count( $options ) <= 2 ? 2 : 3, (int) floor( $total / 120 ) ) );
+		$width   = $total / $columns;
+		$rows    = array();
+		foreach ( array_chunk( $options, $columns ) as $chunk ) {
+			$row = array(
+				'height' => 0,
+				'cells'  => array(),
+			);
+			foreach ( $chunk as $index => $option ) {
+				$lines          = $this->pdf->wrap( (string) $option['label'], $width - 22, 8.5 );
+				$row['height']  = max( $row['height'], count( $lines ) * 11 + 6 );
+				$row['cells'][] = array(
+					'x'       => $index * $width,
+					'lines'   => $lines,
+					'checked' => in_array( (string) $option['value'], $selected, true ),
+				);
+			}
+			$rows[] = $row;
+		}
+		return $rows;
+	}
+	/**
+	 * Cuadrícula: el texto antes de «|» encabeza la fila y el resto son sus casillas.
+	 *
+	 * @param array<int,array<string,mixed>> $options Opciones.
+	 * @param array<string>                  $selected Valores elegidos.
+	 * @param float                          $total Ancho disponible.
+	 * @return array<int,array{height:float,cells:array<int,array{x:float,lines:array<string>,checked:?bool}>}>
+	 */
+	private function grid_rows( array $options, array $selected, float $total ): array {
+		$groups = array();
+		foreach ( $options as $option ) {
+			$parts                       = array_map( 'trim', explode( '|', (string) $option['label'], 2 ) );
+			$groups[ 'r' . $parts[0] ][] = array( $parts[1], in_array( (string) $option['value'], $selected, true ) );
+		}
+		$head = 0;
+		foreach ( array_keys( $groups ) as $name ) {
+			$head = max( $head, $this->pdf->width( substr( $name, 1 ), 8.5 ) * 1.04 + 14 ); }
+		$head    = min( $head, $total * 0.3 );
+		$columns = max( array_map( 'count', $groups ) );
+		$width   = ( $total - $head ) / $columns;
+		$rows    = array();
+		foreach ( $groups as $name => $cells ) {
+			$lines = $this->pdf->wrap( substr( $name, 1 ), $head - 10, 8.5 );
+			$row   = array(
+				'height' => count( $lines ) * 11 + 7,
+				'cells'  => array(
+					array(
+						'x'       => 0,
+						'lines'   => $lines,
+						'checked' => null,
+					),
+				),
+			);
+			foreach ( $cells as $index => $cell ) {
+				$wrapped        = $this->pdf->wrap( $cell[0], $width - 20, 8.5 );
+				$row['height']  = max( $row['height'], count( $wrapped ) * 11 + 7 );
+				$row['cells'][] = array(
+					'x'       => $head + $index * $width,
+					'lines'   => $wrapped,
+					'checked' => $cell[1],
+				);
+			}
+			$rows[] = $row;
+		}
+		return $rows;
 	}
 	/**
 	 * Casilla vacía o marcada, alineada con la línea base actual.

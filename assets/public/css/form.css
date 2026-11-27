@@ -12,6 +12,9 @@
 .tbreg-registration fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .tbreg-registration input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), .tbreg-registration select, .tbreg-registration textarea { display: block; width: 100%; max-width: none; padding: 10px 12px; border: 1px solid #787c82; border-radius: 4px; background: #fff; color: #1d2327; font: inherit; line-height: 1.5; }
 .tbreg-registration .tbreg-choice { display: flex; align-items: baseline; gap: 8px; font-weight: normal; }
+.tbreg-registration .tbreg-choice-group { display: grid; grid-template-columns: minmax(7rem, 32%) minmax(0, 1fr); gap: 8px 14px; align-items: start; margin: 8px 0; }
+.tbreg-registration .tbreg-choice-group-title { font-weight: 600; }
+.tbreg-registration .tbreg-choice-group-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 6px 12px; }
 .tbreg-registration input[type="checkbox"], .tbreg-registration input[type="radio"] { flex-shrink: 0; width: 18px; height: 18px; accent-color: #135e96; }
 .tbreg-registration button { padding: 11px 22px; border: 1px solid #135e96; border-radius: 4px; background: #135e96; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
 .tbreg-registration button:disabled { opacity: .65; cursor: wait; }
@@ -27,6 +30,8 @@
 @media (max-width: 600px) {
 	.tbreg-registration { padding: 18px; }
 	.tbreg-registration .tbreg-width-half, .tbreg-registration .tbreg-width-third { grid-column: span 6; }
+	.tbreg-registration .tbreg-choice-group { grid-template-columns: 1fr; gap: 4px; }
+	.tbreg-registration .tbreg-choice-group-options { grid-template-columns: 1fr; }
 }
 
 .tbreg-registration .tbreg-photo-preview,.tbreg-registration .tbreg-camera-video{display:block;max-width:240px;width:100%;height:auto;border-radius:8px;margin-top:12px}.tbreg-registration [hidden]{display:none!important}.tbreg-camera-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.tbreg-registration .tbreg-pdf-download{display:inline-block;margin-top:12px;text-decoration:underline}

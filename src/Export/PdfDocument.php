@@ -37,6 +37,12 @@ final class PdfDocument {
 	 */
 	private array $characters = array();
 	/**
+	 * Opacidades usadas, con su índice de ExtGState.
+	 *
+	 * @var array<string,int>
+	 */
+	private array $alphas = array();
+	/**
 	 * Página actual.
 	 *
 	 * @var int
@@ -159,15 +165,23 @@ final class PdfDocument {
 	 * @param float  $y Arriba.
 	 * @param float  $width Ancho máximo.
 	 * @param float  $height Alto máximo.
+	 * @param float  $opacity Opacidad entre 0 y 1, para marcas de agua.
 	 * @return void
 	 */
-	public function photo( string $jpeg, float $x, float $y, float $width, float $height ): void {
+	public function photo( string $jpeg, float $x, float $y, float $width, float $height, float $opacity = 1.0 ): void {
 		$info                          = getimagesizefromstring( $jpeg );
 		$scale                         = min( $width / $info[0], $height / $info[1] );
 		$width                         = $info[0] * $scale;
 		$height                        = $info[1] * $scale;
+		$state                         = '';
 		$this->photos[ $this->page ][] = $jpeg;
-		$this->pages[ $this->page ]   .= sprintf( "q %.2F 0 0 %.2F %.2F %.2F cm /Im%d Do Q\n", $width, $height, $x, 792 - $y - $height, count( $this->photos[ $this->page ] ) - 1 );
+		if ( $opacity < 1 ) {
+			$alpha = sprintf( '%.2F', max( 0, $opacity ) );
+			if ( ! isset( $this->alphas[ $alpha ] ) ) {
+				$this->alphas[ $alpha ] = count( $this->alphas ); }
+			$state = '/GS' . $this->alphas[ $alpha ] . ' gs ';
+		}
+		$this->pages[ $this->page ] .= sprintf( "q %s%.2F 0 0 %.2F %.2F %.2F cm /Im%d Do Q\n", $state, $width, $height, $x, 792 - $y - $height, count( $this->photos[ $this->page ] ) - 1 );
 	}
 	/**
 	 * Empaqueta objetos, streams y tabla xref sin dependencias.
@@ -209,14 +223,21 @@ final class PdfDocument {
 		$descendant  = $add( '<< /Type /Font /Subtype /CIDFontType2 /BaseFont /DejaVuSans /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ' . $descriptor . ' 0 R /DW 600 /W [1 [' . implode( ' ', $widths ) . ']] /CIDToGIDMap ' . $glyph_object . ' 0 R >>' );
 		$font        = $add( '<< /Type /Font /Subtype /Type0 /BaseFont /DejaVuSans /Encoding /Identity-H /DescendantFonts [' . $descendant . ' 0 R] /ToUnicode ' . $cmap_object . ' 0 R >>' );
 		$kids        = array();
+		$states      = '';
+		foreach ( $this->alphas as $alpha => $number ) {
+			$states .= ' /GS' . $number . ' << /Type /ExtGState /ca ' . $alpha . ' /CA ' . $alpha . ' >>'; }
+		$embedded = array();
 		foreach ( $this->pages as $index => $content ) {
-			$resources = '/Font << /F1 ' . $font . ' 0 R >>';
+			$resources = '/Font << /F1 ' . $font . ' 0 R >>' . ( '' !== $states ? ' /ExtGState <<' . $states . ' >>' : '' );
 			if ( isset( $this->photos[ $index ] ) ) {
 				$images = '';
 				foreach ( $this->photos[ $index ] as $number => $jpeg ) {
-					$info    = getimagesizefromstring( $jpeg );
-					$image   = $add( $stream( $jpeg, '/Type /XObject /Subtype /Image /Width ' . $info[0] . ' /Height ' . $info[1] . ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode' ) );
-					$images .= ' /Im' . $number . ' ' . $image . ' 0 R';
+					$hash = md5( $jpeg );
+					if ( ! isset( $embedded[ $hash ] ) ) {
+						$info              = getimagesizefromstring( $jpeg );
+						$embedded[ $hash ] = $add( $stream( $jpeg, '/Type /XObject /Subtype /Image /Width ' . $info[0] . ' /Height ' . $info[1] . ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode' ) );
+					}
+					$images .= ' /Im' . $number . ' ' . $embedded[ $hash ] . ' 0 R';
 				}
 				$resources .= ' /XObject <<' . $images . ' >>';
 			}

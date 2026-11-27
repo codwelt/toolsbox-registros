@@ -34,6 +34,7 @@ final class PdfDesign {
 			'footer'        => '',
 			'show_options'  => true,
 			'photo_box'     => true,
+			'watermark'     => false,
 		);
 	}
 	/**

@@ -175,7 +175,7 @@ final class FormEditorPage {
 			if ( ! is_array( $raw['pdf'] ) ) {
 				throw new \InvalidArgumentException( esc_html__( 'El diseño del PDF no es válido.', 'toolsbox-registros' ) );
 			}
-			foreach ( array( 'show_options', 'photo_box' ) as $name ) {
+			foreach ( array( 'show_options', 'photo_box', 'watermark' ) as $name ) {
 				$value = $raw['pdf'][ $name ] ?? '0';
 				if ( ! in_array( $value, array( '0', '1', false, true ), true ) ) {
 					throw new \InvalidArgumentException( esc_html__( 'Una opción del diseño del PDF no es válida.', 'toolsbox-registros' ) );
@@ -536,6 +536,11 @@ final class FormEditorPage {
 						$this->control( 'tbreg_settings[pdf][subtitle]', __( 'Subtítulo, una línea por renglón (vacío: «Formato de inscripción y matrícula» y el nombre del formulario)', 'toolsbox-registros' ), $design['subtitle'], 'textarea' );
 						$this->checkbox_control( 'tbreg_settings[pdf][show_options]', __( 'Mostrar todas las opciones con casillas, marcando las elegidas', 'toolsbox-registros' ), $design['show_options'] );
 						$this->checkbox_control( 'tbreg_settings[pdf][photo_box]', __( 'Incluir recuadro para la foto', 'toolsbox-registros' ), $design['photo_box'] );
+						$this->checkbox_control( 'tbreg_settings[pdf][watermark]', __( 'Usar el logo como marca de agua de fondo', 'toolsbox-registros' ), $design['watermark'] );
+						?>
+						<p class="description"><?php esc_html_e( 'Deja los caracteres japoneses como 日本語 en el logo o usa una fuente CJK reducida: DejaVu Sans no contiene glifos CJK y los mostrará como cuadros.', 'toolsbox-registros' ); ?></p>
+						<p class="description"><?php esc_html_e( 'Los campos de opciones de medio o tercio de ancho se imprimen lado a lado. Si todas las opciones de un campo tienen la forma «Fila | Opción» (por ejemplo «Sábados | 8:00 a. m. a 11:00 a. m.»), se imprimen como una cuadrícula con una fila por grupo.', 'toolsbox-registros' ); ?></p>
+						<?php
 						$this->control( 'tbreg_settings[pdf][office_fields]', __( 'Espacio de uso exclusivo de la institución (un dato por línea)', 'toolsbox-registros' ), $design['office_fields'], 'textarea' );
 						$this->control( 'tbreg_settings[pdf][intro]', __( 'Texto introductorio', 'toolsbox-registros' ), $design['intro'], 'textarea' );
 						$this->control( 'tbreg_settings[pdf][terms]', __( 'Condiciones', 'toolsbox-registros' ), $design['terms'], 'textarea' );

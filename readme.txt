@@ -4,7 +4,7 @@ Tags: forms, registration, events, export, excel
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 0.4.1
+Stable tag: 0.4.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -101,6 +101,11 @@ Sí. Copia la plantilla de templates/ dentro de toolsbox-registros/ en tu tema. 
 No. La desactivación conserva las tablas y los registros existentes.
 
 == Changelog ==
+
+= 0.4.2 =
+
+* Corregido: cuadrículas «Fila | Opción», columnas de opciones y agrupación responsive en el formulario web.
+* Añadida: marca de agua opcional y advertencia sobre caracteres CJK sin glifos en DejaVu Sans.
 
 = 0.4.0 =
 

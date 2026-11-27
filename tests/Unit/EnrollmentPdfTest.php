@@ -11,6 +11,7 @@ namespace Codwelt\ToolsBoxRegistros\Tests\Unit;
 
 use Codwelt\ToolsBoxRegistros\Domain\Form;
 use Codwelt\ToolsBoxRegistros\Export\PdfDesign;
+use Codwelt\ToolsBoxRegistros\Export\PdfDocument;
 use Codwelt\ToolsBoxRegistros\Export\RegistrationPdf;
 use PHPUnit\Framework\TestCase;
 
@@ -82,6 +83,54 @@ final class EnrollmentPdfTest extends TestCase {
 		);
 		$pdf  = ( new RegistrationPdf() )->build( $form, array( 'id' => 0, 'created_at' => '2026-10-21 10:00:00', 'status' => 'confirmed' ), array() );
 		$this->assertMatchesRegularExpression( '~/Count [3-9]\b~', $pdf );
+	}
+
+	public function test_grid_groups_rows_and_marks_the_selected_cell(): void {
+		$document = new PdfDocument();
+		$document->page();
+		$reflection = new \ReflectionClass( 'Codwelt\\ToolsBoxRegistros\\Export\\EnrollmentPdf' );
+		$object     = $reflection->newInstanceWithoutConstructor();
+		$property   = $reflection->getProperty( 'pdf' );
+		$property->setAccessible( true );
+		$property->setValue( $object, $document );
+		$method = $reflection->getMethod( 'grid_rows' );
+		$method->setAccessible( true );
+		$rows = $method->invoke( $object, array( array( 'value' => 'lun', 'label' => 'Lunes y miércoles | 6:00 p. m. a 8:00 p. m.' ), array( 'value' => 'sab', 'label' => 'Sábados | 8:00 a. m. a 11:00 a. m.' ) ), array( 'sab' ), 500 );
+		$this->assertCount( 2, $rows );
+		$this->assertNull( $rows[0]['cells'][0]['checked'] );
+		$this->assertFalse( $rows[0]['cells'][1]['checked'] );
+		$this->assertTrue( $rows[1]['cells'][1]['checked'] );
+	}
+
+	public function test_watermark_has_extgstate_only_when_an_image_is_drawn_with_opacity(): void {
+		$image = (string) file_get_contents( TBREG_PATH . 'docs/qa/idiomas/inscripcion-pdf-listo.jpg' );
+		$pdf   = new PdfDocument();
+		$pdf->page();
+		$pdf->photo( $image, 100, 100, 100, 100, 0.07 );
+		$watermarked = $pdf->bytes();
+		$this->assertStringContainsString( '/ExtGState', $watermarked );
+		$pages = ( new \ReflectionClass( PdfDocument::class ) )->getProperty( 'pages' );
+		$pages->setAccessible( true );
+		$this->assertStringContainsString( ' gs ', $pages->getValue( $pdf )[0] );
+		$pdf = new PdfDocument();
+		$pdf->page();
+		$plain = $pdf->bytes();
+		$this->assertStringNotContainsString( '/ExtGState', $plain );
+		$this->assertStringNotContainsString( ' gs ', $pages->getValue( $pdf )[0] );
+	}
+
+	public function test_repeated_images_are_embedded_once(): void {
+		$image = (string) file_get_contents( TBREG_PATH . 'docs/qa/idiomas/inscripcion-pdf-listo.jpg' );
+		$pdf   = new PdfDocument();
+		$pdf->page();
+		$pdf->photo( $image, 40, 40, 100, 100 );
+		$pdf->photo( $image, 180, 40, 100, 100 );
+		$this->assertSame( 1, substr_count( $pdf->bytes(), '/Subtype /Image' ) );
+	}
+
+	public function test_watermark_must_be_boolean(): void {
+		$this->expectException( \InvalidArgumentException::class );
+		PdfDesign::normalize( array( 'watermark' => '1' ) );
 	}
 
 	/**

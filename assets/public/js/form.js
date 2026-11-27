@@ -42,6 +42,7 @@
 					if (node.tagName === 'OPTION') { node.hidden = !allowed; if (!allowed && node.selected) node.closest('select').value = ''; }
 					else { node.closest('label').hidden = !allowed; if (!allowed) node.checked = false; }
 				});
+				field.querySelectorAll('.tbreg-choice-group').forEach(group => { group.hidden = !group.querySelector('.tbreg-choice:not([hidden])'); });
 				visiting.delete(key); visited.add(key);
 			}
 			fieldNodes.forEach(update);

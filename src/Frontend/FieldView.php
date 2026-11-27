@@ -8,6 +8,7 @@
 declare(strict_types=1);
 namespace Codwelt\ToolsBoxRegistros\Frontend;
 
+use Codwelt\ToolsBoxRegistros\Domain\Field;
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -71,27 +72,37 @@ final class FieldView {
 		$label      = esc_html( $field->get( 'label' ) ) . ( $required ? ' <span aria-hidden="true">*</span>' : '' );
 		$html       = '<div class="' . esc_attr( $class ) . '" data-tbreg-field="' . esc_attr( $field->key() ) . '">';
 		if ( in_array( $type, array( 'radio', 'checkbox' ), true ) ) {
-			$html .= '<fieldset' . self::attributes(
+			$html   .= '<fieldset' . self::attributes(
 				array(
 					'aria-describedby' => $described,
 					'data-required'    => $required ? 'true' : 'false',
 				)
 			) . '><legend>' . $label . '</legend>';
-			foreach ( $field->get( 'options' ) as $index => $option ) {
-				$attrs              = array_merge(
-					$attributes,
-					array(
-						'type'            => $type,
-						'id'              => $id . '-' . $index,
-						'name'            => $name . ( 'checkbox' === $type ? '[]' : '' ),
-						'value'           => $option['value'],
-						'data-tbreg-when' => empty( $option['when'] ) ? null : wp_json_encode( $option['when'] ),
-						'required'        => 'radio' === $type && $required,
-						'checked'         => in_array( $option['value'], is_array( $value ) ? $value : array( $value ), true ),
-					)
-				);
-				$attrs['autofocus'] = 0 === $index && ( $context['autofocus'] ?? false );
-				$html              .= '<label class="tbreg-choice" for="' . esc_attr( $attrs['id'] ) . '"><input' . self::attributes( $attrs ) . '> ' . esc_html( $option['label'] ) . '</label>';
+			$options = $field->get( 'options' );
+			$grid    = array() !== $options && count( $options ) === count(
+				array_filter(
+					$options,
+					static function ( array $option ): bool {
+						$parts = array_map( 'trim', explode( '|', (string) $option['label'], 2 ) );
+						return 2 === count( $parts ) && '' !== $parts[0] && '' !== $parts[1];
+					}
+				)
+			);
+			$groups  = array();
+			foreach ( $options as $index => $option ) {
+				if ( ! $grid ) {
+					$html .= self::choice( $field, $context, $attributes, $type, $name, $id, $index, $option, $value );
+					continue;
+				}
+				$parts                 = array_map( 'trim', explode( '|', (string) $option['label'], 2 ) );
+				$groups[ $parts[0] ][] = array( $index, $option, $parts[1] );
+			}
+			foreach ( $groups as $heading => $items ) {
+				$html .= '<div class="tbreg-choice-group"><span class="tbreg-choice-group-title">' . esc_html( $heading ) . '</span><div class="tbreg-choice-group-options">';
+				foreach ( $items as $item ) {
+					$html .= self::choice( $field, $context, $attributes, $type, $name, $id, $item[0], array_merge( $item[1], array( 'label' => $item[2] ) ), $value );
+				}
+				$html .= '</div></div>';
 			}
 			$html .= '</fieldset>';
 		} elseif ( 'consent' === $type ) {
@@ -139,5 +150,35 @@ final class FieldView {
 		}
 		$html .= '<p id="' . esc_attr( $id . '-error' ) . '" class="tbreg-error" data-tbreg-error' . ( '' === $error ? ' hidden' : '' ) . '>' . esc_html( $error ) . '</p></div>';
 		return $html;
+	}
+	/**
+	 * Construye una opción sin alterar su valor ni sus reglas de validación.
+	 *
+	 * @param Field               $field      Campo.
+	 * @param array<string,mixed> $context    Contexto.
+	 * @param array<string,mixed> $attributes Atributos base.
+	 * @param string              $type       Tipo de campo.
+	 * @param string              $name       Nombre HTML.
+	 * @param string              $id         Identificador base.
+	 * @param int                 $index      Índice de la opción.
+	 * @param array<string,mixed> $option     Opción.
+	 * @param mixed               $value      Valor seleccionado.
+	 * @return string
+	 */
+	private static function choice( Field $field, array $context, array $attributes, string $type, string $name, string $id, int $index, array $option, mixed $value ): string {
+		$attrs              = array_merge(
+			$attributes,
+			array(
+				'type'            => $type,
+				'id'              => $id . '-' . $index,
+				'name'            => $name . ( 'checkbox' === $type ? '[]' : '' ),
+				'value'           => $option['value'],
+				'data-tbreg-when' => empty( $option['when'] ) ? null : wp_json_encode( $option['when'] ),
+				'required'        => 'radio' === $type && $field->get( 'required' ),
+				'checked'         => in_array( $option['value'], is_array( $value ) ? $value : array( $value ), true ),
+			)
+		);
+		$attrs['autofocus'] = 0 === $index && ( $context['autofocus'] ?? false );
+		return '<label class="tbreg-choice" for="' . esc_attr( $attrs['id'] ) . '"><input' . self::attributes( $attrs ) . '> ' . esc_html( $option['label'] ) . '</label>';
 	}
 }
