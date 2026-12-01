@@ -771,23 +771,38 @@
 	const invalidField = () => {
 		const keys = new Set(); const roles = new Set();
 		return fields.find(field => {
-			if (!/^[a-z0-9_]{3,64}$/.test(field.key) || keys.has(field.key)) return true; keys.add(field.key);
+			const name = field.label?.trim() || field.key || labels.unknownField || labels.field;
+			const error = message => ({ field, message: labels.invalidField.replace('%1$s', name).replace('%2$s', message) });
+			if (!/^[a-z0-9_]{3,64}$/.test(field.key) || keys.has(field.key)) return error(labels.invalidKey);
+			keys.add(field.key);
 			if (field.archived) return false;
-			if (!field.label.trim() || !config.types[field.type]) return true;
-			if (field.role) { if (roles.has(field.role)) return true; roles.add(field.role); }
+			if (!field.label?.trim() || !config.types[field.type]) return error(labels.invalidLabel);
+			if (field.role) { if (roles.has(field.role)) return error(labels.invalidRole.replace('%s', field.role)); roles.add(field.role); }
 			if (isChoice(field)) {
 				const values = new Set();
-				if (!field.options.length || field.options.some(option => {
-					if (!option.label.trim() || !option.value.trim() || values.has(option.value.trim())) return true;
-					values.add(option.value.trim()); return false;
-				})) return true;
-				if (field.options.some(option => Object.values(option.when || {}).some(values => !values.length))) return true;
+				if (!field.options.length) return error(labels.invalidOptions);
+				for (let index = 0; index < field.options.length; index++) {
+					const option = field.options[index]; const optionNumber = String(index + 1);
+					if (!option.label?.trim()) return error(labels.invalidOption.replace('%1$s', optionNumber).replace('%2$s', labels.emptyOptionLabel));
+					if (!option.value?.trim()) return error(labels.invalidOption.replace('%1$s', optionNumber).replace('%2$s', labels.emptyOptionValue));
+					const value = option.value.trim();
+					if (values.has(value)) return error(labels.invalidOption.replace('%1$s', optionNumber).replace('%2$s', labels.duplicateOption.replace('%s', value)));
+					values.add(value);
+					if (Object.values(option.when || {}).some(allowed => !allowed.length)) return error(labels.invalidOption.replace('%1$s', optionNumber).replace('%2$s', labels.emptyCondition));
+				}
 				const defaults = Array.isArray(field.default) ? field.default : [field.default];
-				if (defaults.some(value => value && !values.has(value))) return true;
+				if (defaults.some(value => value && !values.has(value))) return error(labels.invalidDefault);
 			}
 			const v = field.validation || {};
-			if (['min', 'max', 'minlength', 'maxlength'].some(name => v[name] !== null && v[name] !== undefined && ((name.includes('length') || field.type === 'number') ? (!Number.isFinite(v[name]) || (name.includes('length') && (!Number.isInteger(v[name]) || v[name] < 0))) : !/^\d{4}-\d{2}-\d{2}$|^\d{2}:\d{2}(?::\d{2})?$/.test(v[name])))) return true;
-			return [['min', 'max'], ['minlength', 'maxlength']].some(([min, max]) => v[min] !== null && v[min] !== undefined && v[max] !== null && v[max] !== undefined && v[min] > v[max]);
+			for (const limit of ['min', 'max', 'minlength', 'maxlength']) {
+				if (v[limit] === null || v[limit] === undefined) continue;
+				const valid = (limit.includes('length') || field.type === 'number') ? Number.isFinite(v[limit]) && (!limit.includes('length') || (Number.isInteger(v[limit]) && v[limit] >= 0)) : /^\d{4}-\d{2}-\d{2}$|^\d{2}:\d{2}(?::\d{2})?$/.test(v[limit]);
+				if (!valid) return error(labels.invalidLimit.replace('%s', limit));
+			}
+			for (const [min, max] of [['min', 'max'], ['minlength', 'maxlength']]) {
+				if (v[min] !== null && v[min] !== undefined && v[max] !== null && v[max] !== undefined && v[min] > v[max]) return error(labels.reversedLimit);
+			}
+			return false;
 		});
 	};
 	form.addEventListener('submit', event => {
@@ -796,8 +811,8 @@
 		const invalid = invalidField();
 		const error = document.getElementById('tbreg-builder-error');
 		if (invalid) {
-			event.preventDefault(); error.hidden = false; error.querySelector('p').textContent = labels.invalid;
-			activateTab('fields'); render(invalid.key); error.scrollIntoView({ block: 'nearest' }); return;
+			event.preventDefault(); error.hidden = false; error.querySelector('p').textContent = invalid.message || labels.invalid;
+			activateTab('fields'); render(invalid.field.key); error.scrollIntoView({ block: 'nearest' }); return;
 		}
 		error.hidden = true;
 		// Espera a otros validadores antes de quitar la protección al salir.

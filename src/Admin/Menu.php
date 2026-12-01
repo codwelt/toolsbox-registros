@@ -397,6 +397,25 @@ final class Menu {
 			'optionWarning'   => __( 'Cambiar un valor guardado no modifica las inscripciones anteriores. Conserva los valores para mantener su correspondencia.', 'toolsbox-registros' ),
 			'templateWarning' => __( 'La plantilla reemplazará los campos activos. Los campos con datos se archivarán. ¿Continuar?', 'toolsbox-registros' ),
 			'invalid'         => __( 'Revisa las etiquetas, claves, roles y opciones: no pueden estar vacíos ni repetir valores. Comprueba también los valores predeterminados y los límites.', 'toolsbox-registros' ),
+			/* translators: 1: Campo; 2: Detalle del error. */
+			'invalidField'    => __( 'Campo «%1$s»: %2$s', 'toolsbox-registros' ),
+			'field'           => __( 'sin etiqueta', 'toolsbox-registros' ),
+			'invalidKey'      => __( 'la clave está vacía, no es válida o está repetida', 'toolsbox-registros' ),
+			'invalidLabel'    => __( 'la etiqueta está vacía o no es válida', 'toolsbox-registros' ),
+			/* translators: %s: Rol repetido. */
+			'invalidRole'     => __( 'el rol principal «%s» ya está asignado a otro campo', 'toolsbox-registros' ),
+			'invalidOptions'  => __( 'debe tener al menos una opción', 'toolsbox-registros' ),
+			/* translators: 1: Número de opción; 2: Detalle del error. */
+			'invalidOption'   => __( 'opción %1$s: %2$s', 'toolsbox-registros' ),
+			'emptyOptionLabel' => __( 'la etiqueta está vacía', 'toolsbox-registros' ),
+			'emptyOptionValue' => __( 'el valor guardado está vacío', 'toolsbox-registros' ),
+			/* translators: %s: Valor repetido. */
+			'duplicateOption' => __( 'el valor «%s» está repetido', 'toolsbox-registros' ),
+			'emptyCondition'  => __( 'la condición no tiene opciones permitidas', 'toolsbox-registros' ),
+			'invalidDefault'  => __( 'el valor predeterminado no pertenece a sus opciones', 'toolsbox-registros' ),
+			/* translators: %s: Nombre del límite. */
+			'invalidLimit'    => __( 'el límite «%s» no es válido', 'toolsbox-registros' ),
+			'reversedLimit'   => __( 'el mínimo no puede superar el máximo', 'toolsbox-registros' ),
 			'changed'         => __( 'Cambios sin guardar.', 'toolsbox-registros' ),
 			'saving'          => __( 'Guardando formulario…', 'toolsbox-registros' ),
 			'noDate'          => __( 'Sin fecha', 'toolsbox-registros' ),
