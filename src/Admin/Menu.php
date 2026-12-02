@@ -326,6 +326,8 @@ final class Menu {
 		return array(
 			'logoTitle'       => __( 'Logo del PDF', 'toolsbox-registros' ),
 			'logoButton'      => __( 'Usar como logo', 'toolsbox-registros' ),
+			'backgroundTitle' => __( 'Membrete del PDF', 'toolsbox-registros' ),
+			'backgroundButton' => __( 'Usar como membrete', 'toolsbox-registros' ),
 			'mergeGeneral'    => __( 'Datos de la inscripción', 'toolsbox-registros' ),
 			'mergeFields'     => __( 'Campos del formulario', 'toolsbox-registros' ),
 			'mergeEvent'      => __( 'Nombre del evento', 'toolsbox-registros' ),

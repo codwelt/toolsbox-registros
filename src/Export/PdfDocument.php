@@ -48,10 +48,25 @@ final class PdfDocument {
 	 * @var int
 	 */
 	private int $page = -1;
+	/** Ancho de la página en puntos.
+	 *
+	 * @var float
+	 */
+	private float $page_width;
+	/** Alto de la página en puntos.
+	 *
+	 * @var float
+	 */
+	private float $page_height;
 	/**
 	 * Carga únicamente recursos propios, de rutas fijas.
+	 *
+	 * @param float $page_width Ancho de página.
+	 * @param float $page_height Alto de página.
 	 */
-	public function __construct() {
+	public function __construct( float $page_width = 612, float $page_height = 792 ) {
+		$this->page_width  = $page_width;
+		$this->page_height = $page_height;
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Recurso estático del plugin, no entrada del usuario.
 		$this->metrics = json_decode( (string) file_get_contents( TBREG_PATH . 'assets/fonts/DejaVuSans-metrics.json' ), true, 512, JSON_THROW_ON_ERROR );
 	}
@@ -130,7 +145,7 @@ final class PdfDocument {
 			$hex .= sprintf( '%04X', $this->characters[ $char ] );
 		}
 		$mode                        = $bold ? sprintf( '%s RG 2 Tr %.2F w ', $color, $size * 0.04 ) : '0 Tr ';
-		$this->pages[ $this->page ] .= sprintf( "BT /F1 %.2F Tf %s rg %s1 0 0 1 %.2F %.2F Tm <%s> Tj ET\n", $size, $color, $mode, $x, 792 - $y, $hex );
+		$this->pages[ $this->page ] .= sprintf( "BT /F1 %.2F Tf %s rg %s1 0 0 1 %.2F %.2F Tm <%s> Tj ET\n", $size, $color, $mode, $x, $this->page_height - $y, $hex );
 	}
 	/**
 	 * Dibuja el contorno de un rectángulo.
@@ -144,7 +159,110 @@ final class PdfDocument {
 	 * @return void
 	 */
 	public function outline( float $x, float $y, float $width, float $height, string $color, float $line = 0.75 ): void {
-		$this->pages[ $this->page ] .= sprintf( "q %s RG %.2F w %.2F %.2F %.2F %.2F re S Q\n", $color, $line, $x, 792 - $y - $height, $width, $height ); }
+		$this->pages[ $this->page ] .= sprintf( "q %s RG %.2F w %.2F %.2F %.2F %.2F re S Q\n", $color, $line, $x, $this->page_height - $y - $height, $width, $height ); }
+	/**
+	 * Dibuja un contorno redondeado.
+	 *
+	 * @param float  $x Izquierda.
+	 * @param float  $y Arriba.
+	 * @param float  $width Ancho.
+	 * @param float  $height Alto.
+	 * @param float  $radius Radio.
+	 * @param string $color Color RGB interno.
+	 * @param float  $line Grosor.
+	 * @return void
+	 */
+	public function rounded_outline( float $x, float $y, float $width, float $height, float $radius, string $color, float $line = 0.75 ): void {
+		$radius                      = min( $radius, $width / 2, $height / 2 );
+		$k                           = 0.5522848;
+		$bottom                      = $this->page_height - $y - $height;
+		$top                         = $this->page_height - $y;
+		$right                       = $x + $width;
+		$path                        = sprintf(
+			'%.2F %.2F m %.2F %.2F l %.2F %.2F %.2F %.2F %.2F %.2F c %.2F %.2F l %.2F %.2F %.2F %.2F %.2F %.2F c %.2F %.2F l %.2F %.2F %.2F %.2F %.2F %.2F c %.2F %.2F l %.2F %.2F %.2F %.2F %.2F %.2F c',
+			$x + $radius,
+			$bottom,
+			$right - $radius,
+			$bottom,
+			$right - $radius + $k * $radius,
+			$bottom,
+			$right,
+			$bottom + $radius - $k * $radius,
+			$right,
+			$bottom + $radius,
+			$right,
+			$top - $radius,
+			$right,
+			$top - $radius + $k * $radius,
+			$right - $radius + $k * $radius,
+			$top,
+			$right - $radius,
+			$top,
+			$x + $radius,
+			$top,
+			$x + $radius - $k * $radius,
+			$top,
+			$x,
+			$top - $radius + $k * $radius,
+			$x,
+			$top - $radius,
+			$x,
+			$bottom + $radius,
+			$x,
+			$bottom + $radius - $k * $radius,
+			$x + $radius - $k * $radius,
+			$bottom,
+			$x + $radius,
+			$bottom
+		);
+		$this->pages[ $this->page ] .= 'q ' . $color . ' RG ' . sprintf( '%.2F w ', $line ) . $path . " S Q\n";
+	}
+	/**
+	 * Dibuja un rectángulo relleno con las esquinas superiores redondeadas.
+	 *
+	 * @param float  $x Izquierda.
+	 * @param float  $y Arriba.
+	 * @param float  $width Ancho.
+	 * @param float  $height Alto.
+	 * @param float  $radius Radio superior.
+	 * @param string $color RGB interno.
+	 * @return void
+	 */
+	public function rounded_rectangle_top( float $x, float $y, float $width, float $height, float $radius, string $color ): void {
+		$radius                      = min( $radius, $width / 2, $height );
+		$k                           = 0.5522848;
+		$bottom                      = $this->page_height - $y - $height;
+		$top                         = $this->page_height - $y;
+		$right                       = $x + $width;
+		$path                        = sprintf(
+			'%.2F %.2F m %.2F %.2F l %.2F %.2F l %.2F %.2F %.2F %.2F %.2F %.2F c %.2F %.2F l %.2F %.2F %.2F %.2F %.2F %.2F c %.2F %.2F l',
+			$x,
+			$bottom,
+			$right,
+			$bottom,
+			$right,
+			$top - $radius,
+			$right,
+			$top - $radius + $k * $radius,
+			$right - $radius + $k * $radius,
+			$top,
+			$right - $radius,
+			$top,
+			$right - $radius,
+			$top,
+			$x + $radius,
+			$top,
+			$x + $radius - $k * $radius,
+			$top,
+			$x,
+			$top - $radius + $k * $radius,
+			$x,
+			$top - $radius,
+			$x,
+			$top - $radius
+		);
+		$this->pages[ $this->page ] .= 'q ' . $color . ' rg ' . $path . " h f Q\n";
+	}
 	/**
 	 * Dibuja una regla o un fondo.
 	 *
@@ -156,7 +274,7 @@ final class PdfDocument {
 	 * @return void
 	 */
 	public function rectangle( float $x, float $y, float $width, float $height, string $color ): void {
-		$this->pages[ $this->page ] .= sprintf( "q %s rg %.2F %.2F %.2F %.2F re f Q\n", $color, $x, 792 - $y - $height, $width, $height ); }
+		$this->pages[ $this->page ] .= sprintf( "q %s rg %.2F %.2F %.2F %.2F re f Q\n", $color, $x, $this->page_height - $y - $height, $width, $height ); }
 	/**
 	 * Inserta una imagen previamente saneada, sin archivos externos.
 	 *
@@ -181,7 +299,7 @@ final class PdfDocument {
 				$this->alphas[ $alpha ] = count( $this->alphas ); }
 			$state = '/GS' . $this->alphas[ $alpha ] . ' gs ';
 		}
-		$this->pages[ $this->page ] .= sprintf( "q %s%.2F 0 0 %.2F %.2F %.2F cm /Im%d Do Q\n", $state, $width, $height, $x, 792 - $y - $height, count( $this->photos[ $this->page ] ) - 1 );
+		$this->pages[ $this->page ] .= sprintf( "q %s%.2F 0 0 %.2F %.2F %.2F cm /Im%d Do Q\n", $state, $width, $height, $x, $this->page_height - $y - $height, count( $this->photos[ $this->page ] ) - 1 );
 	}
 	/**
 	 * Inserta una imagen a página completa, conservando el fondo como primera capa.
@@ -194,7 +312,7 @@ final class PdfDocument {
 			return;
 		}
 		$this->photos[ $this->page ][] = $jpeg;
-		$this->pages[ $this->page ] .= sprintf( "q 612 0 0 792 0 0 cm /Im%d Do Q\n", count( $this->photos[ $this->page ] ) - 1 );
+		$this->pages[ $this->page ]   .= sprintf( "q %.2F 0 0 %.2F 0 0 cm /Im%d Do Q\n", $this->page_width, $this->page_height, count( $this->photos[ $this->page ] ) - 1 );
 	}
 	/**
 	 * Empaqueta objetos, streams y tabla xref sin dependencias.
@@ -255,7 +373,7 @@ final class PdfDocument {
 				$resources .= ' /XObject <<' . $images . ' >>';
 			}
 			$content_id = $add( $stream( gzcompress( $content ), '/Filter /FlateDecode' ) );
-			$page_id    = $add( '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << ' . $resources . ' >> /Contents ' . $content_id . ' 0 R >>' );
+			$page_id    = $add( sprintf( '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.2F %.2F] /Resources << %s >> /Contents %d 0 R >>', $this->page_width, $this->page_height, $resources, $content_id ) );
 			$kids[]     = $page_id . ' 0 R';
 		}
 		$objects[2] = '<< /Type /Pages /Count ' . count( $kids ) . ' /Kids [' . implode( ' ', $kids ) . '] >>';

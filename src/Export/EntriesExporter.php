@@ -187,7 +187,8 @@ final class EntriesExporter {
 				$stat = fstat( $handle );
 				nocache_headers();
 				header( 'Content-Type: ' . $file['mime'] );
-				header( 'Content-Disposition: attachment; filename="' . $file['filename'] . '"; filename*=UTF-8\'\'' . rawurlencode( $file['filename'] ) );
+				$disposition = true === ( $file['inline'] ?? false ) ? 'inline' : 'attachment';
+				header( 'Content-Disposition: ' . $disposition . '; filename="' . $file['filename'] . '"; filename*=UTF-8\'\'' . rawurlencode( $file['filename'] ) );
 				header( 'Content-Length: ' . $stat['size'] );
 				header( 'X-Content-Type-Options: nosniff' );
 				header( 'X-Robots-Tag: noindex, nofollow' );

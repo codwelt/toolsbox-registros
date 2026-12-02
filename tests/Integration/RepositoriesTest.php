@@ -126,7 +126,7 @@ final class RepositoriesTest extends TestCase {
 		$this->assertInstanceOf( Form::class, $saved );
 		$this->assertSame( $form->settings(), $saved->settings() );
 		$_GET['id'] = (string) $saved->id(); ob_start(); $editor->render(); $html = ob_get_clean();
-		$this->assertSame( 7, substr_count( $html, 'class="tbreg-settings-card postbox"' ) );
+		$this->assertSame( 8, substr_count( $html, 'class="tbreg-settings-card postbox"' ) );
 		$this->assertSame( 3, substr_count( $html, 'data-tbreg-merge-target=' ) );
 		$this->assertStringContainsString( 'El envío de correos llega en la próxima versión', $html );
 		$this->assertStringNotContainsString( 'notify_admin][body]', $html );

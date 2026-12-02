@@ -74,6 +74,23 @@ final class EnrollmentPdfTest extends TestCase {
 		$this->assertStringNotContainsString( '/Subtype /Image', $blank, 'Un logo inexistente se omite sin error.' );
 	}
 
+	public function test_japanese_compact_blank_form_fits_one_letter_page(): void {
+		$data = tbreg_test_form_data();
+		$data['settings']['pdf'] = array(
+			'template' => 'enrollment',
+			'page_format' => 'japanese',
+			'page_background' => 'none',
+			'top_margin' => 120,
+			'bottom_margin' => 16,
+			'field_padding' => 22,
+			'title_alignment' => 'center',
+		);
+		$form = Form::fromArray( $data );
+		$pdf  = ( new RegistrationPdf() )->build( $form, array( 'id' => 0, 'created_at' => '2026-10-21 10:00:00', 'status' => 'confirmed' ), array() );
+		preg_match_all( '~\/Type /Page(?:\s|/)~', $pdf, $matches );
+		$this->assertCount( 1, $matches[0] );
+	}
+
 	public function test_long_terms_paginate_inside_boxes(): void {
 		$form = $this->form(
 			array(

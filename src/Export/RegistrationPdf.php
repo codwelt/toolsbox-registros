@@ -29,7 +29,7 @@ final class RegistrationPdf {
 		if ( 'enrollment' === $design['template'] ) {
 			return ( new EnrollmentPdf() )->build( $form, $entry, $values ); }
 		$primary  = PdfDesign::rgb( $design['primary_color'] );
-		$background = PdfDesign::background( $design['page_background'] );
+		$background = PdfDesign::background( $design['page_background'], $design['page_background_id'] );
 		$pdf      = new PdfDocument();
 		$registry = new FieldTypeRegistry();
 		$page     = 0;

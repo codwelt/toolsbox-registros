@@ -175,6 +175,7 @@ final class FormEditorPage {
 			if ( ! is_array( $raw['pdf'] ) ) {
 				throw new \InvalidArgumentException( esc_html__( 'El diseño del PDF no es válido.', 'toolsbox-registros' ) );
 			}
+			$pdf_defaults = \Codwelt\ToolsBoxRegistros\Export\PdfDesign::defaults();
 			foreach ( array( 'show_options', 'photo_box', 'watermark' ) as $name ) {
 				$value = $raw['pdf'][ $name ] ?? '0';
 				if ( ! in_array( $value, array( '0', '1', false, true ), true ) ) {
@@ -187,6 +188,22 @@ final class FormEditorPage {
 				throw new \InvalidArgumentException( esc_html__( 'El logo del PDF no es válido.', 'toolsbox-registros' ) );
 			}
 			$raw['pdf']['logo_id'] = $logo;
+			$background_id         = filter_var( $raw['pdf']['page_background_id'] ?? '0', FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 0 ) ) );
+			if ( false === $background_id ) {
+				throw new \InvalidArgumentException( esc_html__( 'La imagen del membrete no es válida.', 'toolsbox-registros' ) );
+			}
+			$raw['pdf']['page_background_id'] = $background_id;
+			foreach ( array(
+				'top_margin'    => 0,
+				'bottom_margin' => 0,
+				'field_padding' => 8,
+			) as $name => $minimum ) {
+				$value = filter_var( $raw['pdf'][ $name ] ?? $pdf_defaults[ $name ], FILTER_VALIDATE_INT );
+				if ( false === $value || $value < $minimum || ( 'field_padding' === $name && $value > 60 ) || ( 'top_margin' === $name && $value > 200 ) || ( 'bottom_margin' === $name && $value > 200 ) ) {
+					throw new \InvalidArgumentException( esc_html__( 'Los espacios del PDF deben ser enteros dentro de un rango válido.', 'toolsbox-registros' ) );
+				}
+				$raw['pdf'][ $name ] = $value;
+			}
 		}
 		$capacity = filter_var(
 			$raw['capacity'] ?? '0',
@@ -540,14 +557,50 @@ final class FormEditorPage {
 						)
 					);
 					$this->select_control(
+						'tbreg_settings[pdf][page_format]',
+						__( 'Formato de página', 'toolsbox-registros' ),
+						$design['page_format'],
+						array(
+							'letter'   => __( 'Carta (612 × 792 pt)', 'toolsbox-registros' ),
+							'japanese' => __( 'Formato carta amplio (612 × 792 pt)', 'toolsbox-registros' ),
+						)
+					);
+					echo '<div class="tbreg-pdf-layout-controls">';
+						$this->control( 'tbreg_settings[pdf][top_margin]', __( 'Espacio superior del contenido (pt)', 'toolsbox-registros' ), (string) $design['top_margin'], 'number' );
+						$this->control( 'tbreg_settings[pdf][bottom_margin]', __( 'Espacio inferior del contenido (pt)', 'toolsbox-registros' ), (string) $design['bottom_margin'], 'number' );
+						$this->control( 'tbreg_settings[pdf][field_padding]', __( 'Separación vertical entre campos (pt)', 'toolsbox-registros' ), (string) $design['field_padding'], 'number' );
+						$this->select_control(
+							'tbreg_settings[pdf][text_alignment]',
+							__( 'Alineación de textos', 'toolsbox-registros' ),
+							$design['text_alignment'],
+							array(
+								'left'   => __( 'Izquierda', 'toolsbox-registros' ),
+								'center' => __( 'Centrada', 'toolsbox-registros' ),
+								'right'  => __( 'Derecha', 'toolsbox-registros' ),
+							)
+						);
+						$this->select_control(
+							'tbreg_settings[pdf][title_alignment]',
+							__( 'Alineación de títulos', 'toolsbox-registros' ),
+							$design['title_alignment'],
+							array(
+								'left'   => __( 'Izquierda', 'toolsbox-registros' ),
+								'center' => __( 'Centrada', 'toolsbox-registros' ),
+								'right'  => __( 'Derecha', 'toolsbox-registros' ),
+							)
+						);
+					echo '</div>';
+					$this->select_control(
 						'tbreg_settings[pdf][page_background]',
 						__( 'Fondo del PDF', 'toolsbox-registros' ),
 						$design['page_background'],
 						array(
 							'none'    => __( 'Sin membrete', 'toolsbox-registros' ),
 							'codwelt' => __( 'Membrete CodWelt', 'toolsbox-registros' ),
+							'custom'  => __( 'Mi propio membrete', 'toolsbox-registros' ),
 						)
 					);
+					$this->background_control( $design['page_background_id'] );
 					?>
 					<div class="tbreg-pdf-colors">
 						<?php
@@ -594,8 +647,8 @@ final class FormEditorPage {
 							)
 						);
 						?>
-													"><?php esc_html_e( 'Descargar formato en blanco', 'toolsbox-registros' ); ?></a></p>
-						<p class="description"><?php esc_html_e( 'La descarga usa el diseño guardado: guarda los cambios antes de descargar.', 'toolsbox-registros' ); ?></p>
+													" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Abrir formato en blanco', 'toolsbox-registros' ); ?></a></p>
+						<p class="description"><?php esc_html_e( 'El PDF se abre en una pestaña nueva y usa el diseño guardado: guarda los cambios antes de abrirlo.', 'toolsbox-registros' ); ?></p>
 					<?php endif; ?>
 					<p class="description"><?php esc_html_e( 'Con el PDF activado se muestra el comprobante con su enlace de descarga, en lugar de redirigir automáticamente.', 'toolsbox-registros' ); ?></p>
 				</div>
@@ -814,8 +867,8 @@ final class FormEditorPage {
 				'textarea_name' => $name,
 				'textarea_rows' => 8,
 				'media_buttons' => false,
-				'quicktags'    => true,
-				'teeny'        => true,
+				'quicktags'     => true,
+				'teeny'         => true,
 			)
 		);
 		echo '</div>';
@@ -851,6 +904,21 @@ final class FormEditorPage {
 		echo '<img alt="" src="' . esc_url( (string) $url ) . '"' . ( false === $url ? ' hidden' : '' ) . '>';
 		echo '<span class="tbreg-pdf-logo-actions"><button type="button" class="button" data-tbreg-logo="choose">' . esc_html__( 'Elegir logo', 'toolsbox-registros' ) . '</button> ';
 		echo '<button type="button" class="button-link" data-tbreg-logo="remove"' . ( false === $url ? ' hidden' : '' ) . '>' . esc_html__( 'Quitar logo', 'toolsbox-registros' ) . '</button></span></div>';
+	}
+
+	/**
+	 * Selector de un membrete propio desde la biblioteca de medios.
+	 *
+	 * @param int $id Adjunto guardado.
+	 * @return void
+	 */
+	private function background_control( int $id ): void {
+		$url = $id > 0 ? wp_get_attachment_image_url( $id, 'thumbnail' ) : false;
+		echo '<div class="tbreg-control tbreg-pdf-media tbreg-pdf-background"><span>' . esc_html__( 'Membrete personalizado (JPG, PNG o WebP)', 'toolsbox-registros' ) . '</span>';
+		echo '<input type="hidden" name="tbreg_settings[pdf][page_background_id]" value="' . esc_attr( (string) $id ) . '">';
+		echo '<img alt="" src="' . esc_url( (string) $url ) . '"' . ( false === $url ? ' hidden' : '' ) . '>';
+		echo '<span class="tbreg-pdf-logo-actions"><button type="button" class="button" data-tbreg-background="choose">' . esc_html__( 'Elegir membrete', 'toolsbox-registros' ) . '</button> ';
+		echo '<button type="button" class="button-link" data-tbreg-background="remove"' . ( false === $url ? ' hidden' : '' ) . '>' . esc_html__( 'Quitar membrete', 'toolsbox-registros' ) . '</button></span></div>';
 	}
 
 	/**

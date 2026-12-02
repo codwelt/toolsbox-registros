@@ -22,7 +22,14 @@ final class PdfDesign {
 	public static function defaults(): array {
 		return array(
 			'template'      => 'receipt',
+			'page_format'   => 'letter',
+			'top_margin'    => 58,
+			'bottom_margin' => 16,
+			'field_padding' => 22,
+			'text_alignment' => 'left',
+			'title_alignment' => 'left',
 			'page_background' => 'none',
+			'page_background_id' => 0,
 			'primary_color' => '#123b5c',
 			'accent_color'  => '#b3121f',
 			'logo_id'       => 0,
@@ -65,11 +72,14 @@ final class PdfDesign {
 					throw new \InvalidArgumentException( esc_html__( 'Los textos del diseño del PDF deben ser cadenas.', 'toolsbox-registros' ) );
 				}
 				$value = str_ends_with( $name, '_color' ) ? (string) sanitize_hex_color( $value ) : sanitize_textarea_field( $value );
-				if ( ( str_ends_with( $name, '_color' ) && 7 !== strlen( $value ) ) || ( 'template' === $name && ! in_array( $value, self::TEMPLATES, true ) ) || ( 'page_background' === $name && ! in_array( $value, array( 'none', 'codwelt' ), true ) ) ) {
+				if ( ( str_ends_with( $name, '_color' ) && 7 !== strlen( $value ) ) || ( 'template' === $name && ! in_array( $value, self::TEMPLATES, true ) ) || ( 'page_format' === $name && ! in_array( $value, array( 'letter', 'japanese' ), true ) ) || ( 'page_background' === $name && ! in_array( $value, array( 'none', 'codwelt', 'custom' ), true ) ) || ( 'text_alignment' === $name && ! in_array( $value, array( 'left', 'center', 'right' ), true ) ) || ( 'title_alignment' === $name && ! in_array( $value, array( 'left', 'center', 'right' ), true ) ) ) {
 					throw new \InvalidArgumentException( esc_html__( 'La plantilla o un color del PDF no es válido.', 'toolsbox-registros' ) );
 				}
 			}
 			$result[ $name ] = $value;
+		}
+		if ( 'custom' === $result['page_background'] && 0 === $result['page_background_id'] ) {
+			throw new \InvalidArgumentException( esc_html__( 'Selecciona una imagen para el membrete personalizado.', 'toolsbox-registros' ) );
 		}
 		return $result;
 	}
@@ -116,9 +126,41 @@ final class PdfDesign {
 	 * Obtiene el fondo de página incluido en el plugin.
 	 *
 	 * @param string $background Identificador del fondo.
+	 * @param int    $attachment_id Adjunto de la biblioteca de medios.
 	 * @return string JPEG o cadena vacía.
 	 */
-	public static function background( string $background ): string {
+	public static function background( string $background, int $attachment_id = 0 ): string {
+		if ( 'custom' === $background ) {
+			$path = $attachment_id > 0 && wp_attachment_is_image( $attachment_id ) ? get_attached_file( $attachment_id ) : false;
+			if ( ! is_string( $path ) || ! is_readable( $path ) || filesize( $path ) > 12582912 ) {
+				return '';
+			}
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Archivo local de la biblioteca de medios.
+			$bytes = (string) file_get_contents( $path );
+			$info  = @getimagesizefromstring( $bytes );
+			if ( false === $info || ! in_array( $info['mime'], array( 'image/jpeg', 'image/png', 'image/webp' ), true ) || $info[0] > 6000 || $info[1] > 6000 || $info[0] * $info[1] > 36000000 ) {
+				return '';
+			}
+			if ( 'image/jpeg' === $info['mime'] ) {
+				return $bytes;
+			}
+			if ( ! function_exists( 'imagecreatefromstring' ) || ! function_exists( 'imagejpeg' ) ) {
+				return '';
+			}
+			$source = @imagecreatefromstring( $bytes );
+			if ( false === $source ) {
+				return '';
+			}
+			$target = imagecreatetruecolor( $info[0], $info[1] );
+			imagefill( $target, 0, 0, imagecolorallocate( $target, 255, 255, 255 ) );
+			imagecopy( $target, $source, 0, 0, 0, 0, $info[0], $info[1] );
+			ob_start();
+			$encoded = imagejpeg( $target, null, 88 );
+			$jpeg    = (string) ob_get_clean();
+			imagedestroy( $source );
+			imagedestroy( $target );
+			return $encoded && '' !== $jpeg ? $jpeg : '';
+		}
 		if ( 'codwelt' !== $background ) {
 			return '';
 		}

@@ -76,7 +76,10 @@ final class EnrollmentPdf {
 	 * @var string
 	 */
 	private string $logo = '';
-	/** Fondo de página, o cadena vacía si se usa el diseño normal. */
+	/** Fondo de página, o cadena vacía si se usa el diseño normal.
+	 *
+	 * @var string
+	 */
 	private string $background = '';
 	/**
 	 * Genera el PDF; con ID 0 produce el formato en blanco.
@@ -89,12 +92,15 @@ final class EnrollmentPdf {
 	public function build( Form $form, array $entry, array $values ): string {
 		$this->pdf    = new PdfDocument();
 		$this->design = $form->settings()['pdf'];
+		if ( 'japanese' === $this->design['page_format'] ) {
+			return ( new CompactEnrollmentPdf() )->build( $form, $entry, $values );
+		}
 		$this->colors = array(
 			'primary' => PdfDesign::rgb( $this->design['primary_color'] ),
 			'accent'  => PdfDesign::rgb( $this->design['accent_color'] ),
 		);
 		$this->logo   = PdfDesign::logo( $this->design['logo_id'] );
-		$this->background = PdfDesign::background( $this->design['page_background'] );
+		$this->background = PdfDesign::background( $this->design['page_background'], $this->design['page_background_id'] );
 		$this->title  = '' !== $this->design['title'] ? $this->design['title'] : wp_strip_all_tags( get_bloginfo( 'name' ) );
 		$blank        = 0 === (int) ( $entry['id'] ?? 0 );
 		$this->header( $form, $entry, $blank );

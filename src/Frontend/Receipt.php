@@ -176,7 +176,7 @@ final class Receipt {
 			'created_at' => current_time( 'mysql', true ),
 			'status'     => $form->settings()['default_status'],
 		);
-		$this->send( $form, $entry, array(), sanitize_file_name( 'formato-' . $form->get( 'slug' ) . '.pdf' ) );
+		$this->send( $form, $entry, array(), sanitize_file_name( 'formato-' . $form->get( 'slug' ) . '.pdf' ), true );
 	}
 	/**
 	 * Genera y entrega PDF con cabeceras privadas, eliminando el temporal.
@@ -185,10 +185,11 @@ final class Receipt {
 	 * @param array<string,mixed> $entry Metadatos.
 	 * @param array<string,mixed> $values Respuestas.
 	 * @param string              $filename Nombre del archivo.
+	 * @param bool                $inline Mostrar en el navegador en lugar de forzar descarga.
 	 * @throws \RuntimeException Si falla el archivo temporal.
 	 * @return void
 	 */
-	private function send( Form $form, array $entry, array $values, string $filename ): void {
+	private function send( Form $form, array $entry, array $values, string $filename, bool $inline = false ): void {
 		$path = '';
 		try {
 			$path = XlsxWriter::temporary();
@@ -201,6 +202,7 @@ final class Receipt {
 					'path'     => $path,
 					'mime'     => 'application/pdf',
 					'filename' => $filename,
+					'inline'   => $inline,
 				)
 			);
 		} catch ( \Throwable $exception ) {

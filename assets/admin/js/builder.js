@@ -160,6 +160,19 @@
 		});
 		remove.addEventListener('click', () => setLogo(0, ''));
 	}
+	const background = form.querySelector('.tbreg-pdf-background');
+	if (background) {
+		const input = background.querySelector('input'); const preview = background.querySelector('img'); const remove = background.querySelector('[data-tbreg-background="remove"]');
+		const setBackground = (id, url) => { input.value = String(id); preview.src = url || ''; preview.hidden = !url; remove.hidden = !url; input.dispatchEvent(new Event('change', { bubbles: true })); };
+		let frame = null;
+		background.querySelector('[data-tbreg-background="choose"]').addEventListener('click', () => {
+			if (!window.wp || !window.wp.media) return;
+			frame = frame || window.wp.media({ title: labels.backgroundTitle, button: { text: labels.backgroundButton }, library: { type: ['image/jpeg', 'image/png', 'image/webp'] }, multiple: false });
+			frame.off('select').on('select', () => { const image = frame.state().get('selection').first().toJSON(); const select = form.elements['tbreg_settings[pdf][page_background]']; if (select) select.value = 'custom'; setBackground(image.id, image.sizes?.thumbnail?.url || image.url); });
+			frame.open();
+		});
+		remove.addEventListener('click', () => setBackground(0, ''));
+	}
 	const changedControl = event => { if (!event.target.closest('[data-tbreg-ui]')) sync(); };
 	form.addEventListener('input', changedControl);
 	form.addEventListener('change', changedControl);
