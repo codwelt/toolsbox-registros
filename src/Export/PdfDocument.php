@@ -184,6 +184,19 @@ final class PdfDocument {
 		$this->pages[ $this->page ] .= sprintf( "q %s%.2F 0 0 %.2F %.2F %.2F cm /Im%d Do Q\n", $state, $width, $height, $x, 792 - $y - $height, count( $this->photos[ $this->page ] ) - 1 );
 	}
 	/**
+	 * Inserta una imagen a página completa, conservando el fondo como primera capa.
+	 *
+	 * @param string $jpeg JPEG previamente validado.
+	 * @return void
+	 */
+	public function background( string $jpeg ): void {
+		if ( '' === $jpeg ) {
+			return;
+		}
+		$this->photos[ $this->page ][] = $jpeg;
+		$this->pages[ $this->page ] .= sprintf( "q 612 0 0 792 0 0 cm /Im%d Do Q\n", count( $this->photos[ $this->page ] ) - 1 );
+	}
+	/**
 	 * Empaqueta objetos, streams y tabla xref sin dependencias.
 	 *
 	 * @return string

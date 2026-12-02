@@ -76,6 +76,8 @@ final class EnrollmentPdf {
 	 * @var string
 	 */
 	private string $logo = '';
+	/** Fondo de página, o cadena vacía si se usa el diseño normal. */
+	private string $background = '';
 	/**
 	 * Genera el PDF; con ID 0 produce el formato en blanco.
 	 *
@@ -92,6 +94,7 @@ final class EnrollmentPdf {
 			'accent'  => PdfDesign::rgb( $this->design['accent_color'] ),
 		);
 		$this->logo   = PdfDesign::logo( $this->design['logo_id'] );
+		$this->background = PdfDesign::background( $this->design['page_background'] );
 		$this->title  = '' !== $this->design['title'] ? $this->design['title'] : wp_strip_all_tags( get_bloginfo( 'name' ) );
 		$blank        = 0 === (int) ( $entry['id'] ?? 0 );
 		$this->header( $form, $entry, $blank );
@@ -111,15 +114,22 @@ final class EnrollmentPdf {
 		$this->pdf->page();
 		++$this->page;
 		$this->photo_bottom = 0;
+		if ( '' !== $this->background ) {
+			$this->pdf->background( $this->background );
+		}
 		if ( '' !== $this->logo && $this->design['watermark'] ) {
 			$this->pdf->photo( $this->logo, 126, 216, 360, 360, 0.07 ); }
 		foreach ( array_slice( $this->pdf->wrap( $this->design['footer'], 460, 7.5 ), 0, 2 ) as $index => $line ) {
 			$this->pdf->text( $line, self::LEFT, 764 + $index * 10, 7.5, self::MUTED ); }
 		$number = __( 'Página', 'toolsbox-registros' ) . ' ' . $this->page;
-		$this->pdf->text( $number, self::LEFT + self::WIDTH - $this->pdf->width( $number, 7.5 ), 764, 7.5, self::MUTED );
+		$this->pdf->text( $number, self::LEFT + self::WIDTH - $this->pdf->width( $number, 7.5 ), '' !== $this->background ? 28 : 764, 7.5, self::MUTED );
 		if ( ! $first ) {
-			$this->pdf->rectangle( 0, 0, 612, 24, $this->colors['primary'] );
-			$this->pdf->text( $this->fit( mb_strtoupper( $this->title ), self::WIDTH, 10 ), self::LEFT, 16, 10, '1 1 1', true );
+			if ( '' !== $this->background ) {
+				$this->pdf->text( $this->fit( mb_strtoupper( $this->title ), self::WIDTH, 10 ), self::LEFT, 30, 10, $this->colors['primary'], true );
+			} else {
+				$this->pdf->rectangle( 0, 0, 612, 24, $this->colors['primary'] );
+				$this->pdf->text( $this->fit( mb_strtoupper( $this->title ), self::WIDTH, 10 ), self::LEFT, 16, 10, '1 1 1', true );
+			}
 			$this->y = 44;
 		}
 	}
@@ -162,6 +172,18 @@ final class EnrollmentPdf {
 	 */
 	private function header( Form $form, array $entry, bool $blank ): void {
 		$this->new_page( true );
+		if ( '' !== $this->background ) {
+			$label = __( 'Fecha', 'toolsbox-registros' );
+			$value = $blank ? __( 'DD / MM / AAAA', 'toolsbox-registros' ) : get_date_from_gmt( (string) $entry['created_at'], 'd/m/Y' );
+			$this->pdf->text( $this->fit( mb_strtoupper( $this->title ), self::WIDTH, 16 ), self::LEFT, 135, 16, $this->colors['primary'], true );
+			$this->pdf->outline( self::LEFT, 150, 180, 22, self::RULE );
+			$this->pdf->text( $label, self::LEFT + 8, 165, 9, self::TEXT, true );
+			$this->pdf->text( $value, self::LEFT + 16 + $this->pdf->width( $label, 9 ), 165, 10, $blank ? self::MUTED : self::TEXT );
+			if ( ! $blank ) {
+				$this->pdf->text( __( 'Inscripción', 'toolsbox-registros' ) . ' #' . $entry['id'], self::LEFT + 194, 165, 9, self::MUTED ); }
+			$this->y = 190;
+			return;
+		}
 		$this->pdf->rectangle( 0, 0, 612, 44, $this->colors['primary'] );
 		$title = mb_strtoupper( $this->title );
 		$size  = 20;

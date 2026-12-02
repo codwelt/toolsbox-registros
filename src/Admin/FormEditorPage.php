@@ -455,6 +455,24 @@ final class FormEditorPage {
 				?>
 				</div>
 			</section>
+			<section class="tbreg-settings-card postbox" aria-labelledby="tbreg-learning-content-title">
+				<h2 id="tbreg-learning-content-title"><?php esc_html_e( 'Información para la matrícula', 'toolsbox-registros' ); ?></h2>
+				<p class="description"><?php esc_html_e( 'Estos contenidos se muestran en el formulario público antes de los campos de inscripción.', 'toolsbox-registros' ); ?></p>
+				<?php
+				$this->html_control(
+					'tbreg_settings[learning_logistics_html]',
+					__( 'Aspectos logísticos del aprendizaje', 'toolsbox-registros' ),
+					$settings['learning_logistics_html'],
+					'tbreg-learning-logistics'
+				);
+				$this->html_control(
+					'tbreg_settings[enrollment_conditions_html]',
+					__( 'Condiciones de la matrícula', 'toolsbox-registros' ),
+					$settings['enrollment_conditions_html'],
+					'tbreg-enrollment-conditions'
+				);
+				?>
+			</section>
 			<section id="tbreg-registration-settings" class="tbreg-settings-card postbox" aria-labelledby="tbreg-registration-title">
 				<h2 id="tbreg-registration-title"><?php esc_html_e( 'Inscripciones', 'toolsbox-registros' ); ?></h2>
 				<p class="description"><?php esc_html_e( 'Define cuándo se reciben inscripciones y cómo se controlan los cupos.', 'toolsbox-registros' ); ?></p>
@@ -519,6 +537,15 @@ final class FormEditorPage {
 						array(
 							'receipt'    => __( 'Constancia de inscripción', 'toolsbox-registros' ),
 							'enrollment' => __( 'Formato de inscripción y matrícula', 'toolsbox-registros' ),
+						)
+					);
+					$this->select_control(
+						'tbreg_settings[pdf][page_background]',
+						__( 'Fondo del PDF', 'toolsbox-registros' ),
+						$design['page_background'],
+						array(
+							'none'    => __( 'Sin membrete', 'toolsbox-registros' ),
+							'codwelt' => __( 'Membrete CodWelt', 'toolsbox-registros' ),
 						)
 					);
 					?>
@@ -767,6 +794,31 @@ final class FormEditorPage {
 			echo '<input type="' . esc_attr( $type ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '"' . ( '' !== $id ? ' id="' . esc_attr( $id ) . '"' : '' ) . ( 'number' === $type ? ' min="0" step="1"' : '' ) . '>';
 		}
 		echo '</label>';
+	}
+
+	/**
+	 * Renderiza un editor HTML de WordPress para un ajuste del formulario.
+	 *
+	 * @param string $name Nombre interno.
+	 * @param string $label Etiqueta visible.
+	 * @param string $value Valor guardado.
+	 * @param string $id Identificador único del editor.
+	 * @return void
+	 */
+	private function html_control( string $name, string $label, string $value, string $id ): void {
+		echo '<div class="tbreg-control tbreg-html-control"><span>' . esc_html( $label ) . '</span>';
+		wp_editor(
+			$value,
+			$id,
+			array(
+				'textarea_name' => $name,
+				'textarea_rows' => 8,
+				'media_buttons' => false,
+				'quicktags'    => true,
+				'teeny'        => true,
+			)
+		);
+		echo '</div>';
 	}
 
 	/**

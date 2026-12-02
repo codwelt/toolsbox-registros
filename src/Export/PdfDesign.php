@@ -22,6 +22,7 @@ final class PdfDesign {
 	public static function defaults(): array {
 		return array(
 			'template'      => 'receipt',
+			'page_background' => 'none',
 			'primary_color' => '#123b5c',
 			'accent_color'  => '#b3121f',
 			'logo_id'       => 0,
@@ -64,7 +65,7 @@ final class PdfDesign {
 					throw new \InvalidArgumentException( esc_html__( 'Los textos del diseño del PDF deben ser cadenas.', 'toolsbox-registros' ) );
 				}
 				$value = str_ends_with( $name, '_color' ) ? (string) sanitize_hex_color( $value ) : sanitize_textarea_field( $value );
-				if ( ( str_ends_with( $name, '_color' ) && 7 !== strlen( $value ) ) || ( 'template' === $name && ! in_array( $value, self::TEMPLATES, true ) ) ) {
+				if ( ( str_ends_with( $name, '_color' ) && 7 !== strlen( $value ) ) || ( 'template' === $name && ! in_array( $value, self::TEMPLATES, true ) ) || ( 'page_background' === $name && ! in_array( $value, array( 'none', 'codwelt' ), true ) ) ) {
 					throw new \InvalidArgumentException( esc_html__( 'La plantilla o un color del PDF no es válido.', 'toolsbox-registros' ) );
 				}
 			}
@@ -110,5 +111,23 @@ final class PdfDesign {
 		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions -- Imagen propia del sitio, nunca código ejecutable.
 		$normalized = Photo::normalize( 'data:' . $info['mime'] . ';base64,' . base64_encode( $bytes ) );
 		return is_wp_error( $normalized ) ? '' : Photo::jpeg( $normalized );
+	}
+	/**
+	 * Obtiene el fondo de página incluido en el plugin.
+	 *
+	 * @param string $background Identificador del fondo.
+	 * @return string JPEG o cadena vacía.
+	 */
+	public static function background( string $background ): string {
+		if ( 'codwelt' !== $background ) {
+			return '';
+		}
+		$path = TBREG_PATH . 'assets/pdf/codwelt-membrete.jpg';
+		if ( ! is_readable( $path ) ) {
+			return '';
+		}
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Recurso estático del plugin, ruta fija.
+		$bytes = (string) file_get_contents( $path );
+		return false === getimagesizefromstring( $bytes ) ? '' : $bytes;
 	}
 }

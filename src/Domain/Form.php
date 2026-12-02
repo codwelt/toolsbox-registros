@@ -205,6 +205,13 @@ final class Form {
 				$result[ $name ] = $value;
 			}
 		}
+		foreach ( array( 'learning_logistics_html', 'enrollment_conditions_html' ) as $name ) {
+			$value = $settings[ $name ] ?? '';
+			if ( ! is_string( $value ) ) {
+				throw new \InvalidArgumentException( __( 'Los contenidos HTML del formulario deben ser cadenas.', 'toolsbox-registros' ) );
+			}
+			$result[ $name ] = wp_kses_post( $value );
+		}
 		if ( '' !== $result['opens_at'] && '' !== $result['closes_at'] && $result['opens_at'] > $result['closes_at'] ) {
 			throw new \InvalidArgumentException( __( 'La apertura no puede ser posterior al cierre.', 'toolsbox-registros' ) );
 		}

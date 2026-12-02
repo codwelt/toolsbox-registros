@@ -29,24 +29,31 @@ final class RegistrationPdf {
 		if ( 'enrollment' === $design['template'] ) {
 			return ( new EnrollmentPdf() )->build( $form, $entry, $values ); }
 		$primary  = PdfDesign::rgb( $design['primary_color'] );
+		$background = PdfDesign::background( $design['page_background'] );
 		$pdf      = new PdfDocument();
 		$registry = new FieldTypeRegistry();
 		$page     = 0;
-		$header   = static function ( string $title ) use ( $pdf, $form, $entry, $primary, &$page ): void {
+		$header   = static function ( string $title ) use ( $pdf, $form, $entry, $primary, $background, &$page ): void {
 			$pdf->page();
 			++$page;
-			$pdf->rectangle( 0, 0, 612, 100, $primary );
-			foreach ( $pdf->wrap( wp_strip_all_tags( get_bloginfo( 'name' ) ), 520, 12 ) as $i => $line ) {
-				if ( $i < 2 ) {
-					$pdf->text( $line, 46, 30 + $i * 15, 12, '1 1 1' ); }
+			if ( '' !== $background ) {
+				$pdf->background( $background );
+				$pdf->text( $title, 46, 135, 17, $primary, true );
+			} else {
+				$pdf->rectangle( 0, 0, 612, 100, $primary );
+				foreach ( $pdf->wrap( wp_strip_all_tags( get_bloginfo( 'name' ) ), 520, 12 ) as $i => $line ) {
+					if ( $i < 2 ) {
+						$pdf->text( $line, 46, 30 + $i * 15, 12, '1 1 1' ); }
+				}
+				$pdf->text( $title, 46, 76, 19, '1 1 1' );
 			}
-			$pdf->text( $title, 46, 76, 19, '1 1 1' );
 			foreach ( $pdf->wrap( __( 'Inscripción', 'toolsbox-registros' ) . ' #' . $entry['id'] . ' | ' . $form->get( 'title' ), 520, 9 ) as $index => $line ) {
-				$pdf->text( $line, 46, 126 + $index * 12, 9 ); }
-			$pdf->text( __( 'Página', 'toolsbox-registros' ) . ' ' . $page, 46, 761, 9 );
+				$pdf->text( $line, 46, ( '' !== $background ? 151 : 126 ) + $index * 12, 9 ); }
+			$number = __( 'Página', 'toolsbox-registros' ) . ' ' . $page;
+			$pdf->text( $number, '' !== $background ? 520 - $pdf->width( $number, 9 ) : 46, '' !== $background ? 35 : 761, 9, $primary );
 		};
 		$header( __( 'Datos de inscripción', 'toolsbox-registros' ) );
-		$y      = 161;
+		$y      = '' !== $background ? 190 : 161;
 		$date   = get_date_from_gmt( $entry['created_at'], 'd/m/Y H:i:s' );
 		$status = FormsListTable::entry_statuses()[ $entry['status'] ] ?? $entry['status'];
 		$pdf->text( __( 'Fecha:', 'toolsbox-registros' ) . ' ' . $date, 46, $y );
