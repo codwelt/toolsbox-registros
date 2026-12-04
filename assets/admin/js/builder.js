@@ -90,6 +90,7 @@
 			pdf: setting('pdf_enabled')?.checked,
 			pdf_receipt: form.elements.namedItem('tbreg_settings[pdf][template]')?.value !== 'enrollment',
 			pdf_enrollment: form.elements.namedItem('tbreg_settings[pdf][template]')?.value === 'enrollment',
+			pdf_compact: form.elements.namedItem('tbreg_settings[pdf][template]')?.value === 'enrollment' && form.elements.namedItem('tbreg_settings[pdf][page_format]')?.value === 'japanese',
 			message: mode !== 'redirect',
 			redirect: mode === 'redirect',
 			notify_admin: form.elements.namedItem('tbreg_settings[notify_admin][enabled]')?.checked,
@@ -147,6 +148,22 @@
 		updateSettingsUI();
 		refreshSummaries();
 	};
+	// Estilos del PDF: un color opcional desactivado hereda; los preajustes rellenan todos los controles.
+	form.querySelectorAll('[data-tbreg-color-toggle]').forEach(toggle => {
+		toggle.addEventListener('change', () => { toggle.closest('.tbreg-style-color').querySelector('input[type="color"]').disabled = !toggle.checked; });
+	});
+	form.querySelectorAll('[data-tbreg-style-preset]').forEach(button => button.addEventListener('click', () => {
+		const preset = JSON.parse(button.dataset.tbregStylePreset);
+		Object.entries(preset).forEach(([key, value]) => {
+			const input = form.elements.namedItem('tbreg_settings[pdf][style][' + key + ']');
+			if (!input) return;
+			if (input.type === 'checkbox') { input.checked = value === true; return; }
+			const toggle = input.closest('.tbreg-style-color')?.querySelector('[data-tbreg-color-toggle]');
+			if (toggle) { toggle.checked = value !== ''; input.disabled = value === ''; if (value !== '') input.value = value; return; }
+			input.value = String(value);
+		});
+		sync();
+	}));
 	const logo = form.querySelector('.tbreg-pdf-logo');
 	if (logo) {
 		const input = logo.querySelector('input'); const preview = logo.querySelector('img'); const remove = logo.querySelector('[data-tbreg-logo="remove"]');

@@ -218,6 +218,94 @@ final class PdfDocument {
 		$this->pages[ $this->page ] .= 'q ' . $color . ' RG ' . sprintf( '%.2F w ', $line ) . $path . " S Q\n";
 	}
 	/**
+	 * Posición actual del contenido de la página, para insertar capas inferiores.
+	 *
+	 * @return int
+	 */
+	public function mark(): int {
+		return strlen( $this->pages[ $this->page ] );
+	}
+	/**
+	 * Dibuja en una posición anterior de la página actual, debajo de lo que se
+	 * dibujó después de esa marca.
+	 *
+	 * @param int      $mark Resultado de mark() en la misma página.
+	 * @param callable $draw Recibe el documento y dibuja la capa.
+	 * @return void
+	 */
+	public function insert_at( int $mark, callable $draw ): void {
+		$content                    = $this->pages[ $this->page ];
+		$this->pages[ $this->page ] = substr( $content, 0, $mark );
+		$draw( $this );
+		$this->pages[ $this->page ] .= substr( $content, $mark );
+	}
+	/**
+	 * Dibuja una caja redondeada con relleno y borde opcionales.
+	 *
+	 * Un radio igual a la mitad del lado produce un círculo.
+	 *
+	 * @param float  $x Izquierda.
+	 * @param float  $y Arriba.
+	 * @param float  $width Ancho.
+	 * @param float  $height Alto.
+	 * @param float  $radius Radio de las esquinas.
+	 * @param string $fill Color RGB interno del relleno; vacío para no rellenar.
+	 * @param string $stroke Color RGB interno del borde; vacío para no trazar.
+	 * @param float  $line Grosor del borde.
+	 * @return void
+	 */
+	public function rounded_box( float $x, float $y, float $width, float $height, float $radius, string $fill, string $stroke, float $line = 0.75 ): void {
+		if ( ( '' === $fill && ( '' === $stroke || $line <= 0 ) ) || $width <= 0 || $height <= 0 ) {
+			return;
+		}
+		$radius                      = max( 0, min( $radius, $width / 2, $height / 2 ) );
+		$k                           = 0.5522848 * $radius;
+		$bottom                      = $this->page_height - $y - $height;
+		$top                         = $this->page_height - $y;
+		$right                       = $x + $width;
+		$path                        = sprintf(
+			'%.2F %.2F m %.2F %.2F l %.2F %.2F %.2F %.2F %.2F %.2F c %.2F %.2F l %.2F %.2F %.2F %.2F %.2F %.2F c %.2F %.2F l %.2F %.2F %.2F %.2F %.2F %.2F c %.2F %.2F l %.2F %.2F %.2F %.2F %.2F %.2F c h',
+			$x + $radius,
+			$bottom,
+			$right - $radius,
+			$bottom,
+			$right - $radius + $k,
+			$bottom,
+			$right,
+			$bottom + $radius - $k,
+			$right,
+			$bottom + $radius,
+			$right,
+			$top - $radius,
+			$right,
+			$top - $radius + $k,
+			$right - $radius + $k,
+			$top,
+			$right - $radius,
+			$top,
+			$x + $radius,
+			$top,
+			$x + $radius - $k,
+			$top,
+			$x,
+			$top - $radius + $k,
+			$x,
+			$top - $radius,
+			$x,
+			$bottom + $radius,
+			$x,
+			$bottom + $radius - $k,
+			$x + $radius - $k,
+			$bottom,
+			$x + $radius,
+			$bottom
+		);
+		$draw                        = '' !== $stroke && $line > 0;
+		$state                       = ( '' !== $fill ? $fill . ' rg ' : '' ) . ( $draw ? $stroke . ' RG ' . sprintf( '%.2F w ', $line ) : '' );
+		$op                          = '' !== $fill ? ( $draw ? 'B' : 'f' ) : 'S';
+		$this->pages[ $this->page ] .= 'q ' . $state . $path . ' ' . $op . " Q\n";
+	}
+	/**
 	 * Dibuja un rectángulo relleno con las esquinas superiores redondeadas.
 	 *
 	 * @param float  $x Izquierda.

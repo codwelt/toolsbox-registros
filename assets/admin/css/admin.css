@@ -267,3 +267,14 @@
 .tbreg-pdf-logo img { width: 96px; height: 96px; object-fit: contain; border: 1px solid #dcdcde; background: #fff; }
 .tbreg-pdf-media img { width: 160px; height: 110px; object-fit: contain; border: 1px solid #dcdcde; background: #fff; }
 .tbreg-pdf-logo-actions { display: flex; align-items: center; gap: 12px; font-weight: normal; }
+
+.tbreg-pdf-style { margin-top: 16px; padding-top: 8px; border-top: 1px solid #dcdcde; }
+.tbreg-pdf-style h3 { margin: 8px 0 4px; }
+.tbreg-pdf-style-presets { display: flex; align-items: center; gap: 12px; }
+.tbreg-pdf-style-group { margin: 8px 0; border: 1px solid #dcdcde; border-radius: 4px; background: #fff; }
+.tbreg-pdf-style-group > summary { padding: 10px 12px; font-weight: 600; cursor: pointer; }
+.tbreg-pdf-style-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 16px; padding: 0 12px 8px; }
+.tbreg-pdf-style-grid input[type="color"] { width: 64px; height: 32px; padding: 2px; }
+.tbreg-pdf-style-grid input[type="number"] { max-width: 110px; }
+.tbreg-style-color-row { display: flex; align-items: center; gap: 10px; font-weight: normal; }
+.tbreg-style-color-row input[type="color"]:disabled { opacity: .35; }

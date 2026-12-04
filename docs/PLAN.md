@@ -672,6 +672,7 @@ Criterios de aceptación:
 | 6 Notificaciones | ⬜ Pendiente | |
 | 7 Privacidad/hardening | ⬜ Pendiente | |
 | 8 QA/release | ⬜ Pendiente | |
+| PDF estilos (0.4.7) | ✅ Hecho | `settings.pdf.style` (`Export/PdfStyle`): 49 estilos validados (bordes, radios, rellenos, colores, paddings, casillas/radios, filas alternadas, títulos en banda/pestaña/texto, campos subrayado/en línea/recuadro). Solo los usa el formato «Por secciones» (`page_format = japanese`); los valores por defecto reproducen el diseño anterior pixel a pixel. Colores opcionales vacíos heredan del diseño. Preajuste «institucional» en el editor. |
 
 ### Notas de revisión (Fase 1)
 - `EntryRepository` filtra `date_from`/`date_to` en **UTC**. Las pantallas de las fases 4 y 5 reciben fechas en la zona horaria del sitio y deben convertirlas con `get_gmt_from_date()` antes de llamar al repositorio.

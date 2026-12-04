@@ -204,6 +204,23 @@ final class FormEditorPage {
 				}
 				$raw['pdf'][ $name ] = $value;
 			}
+			if ( isset( $raw['pdf']['style'] ) ) {
+				if ( ! is_array( $raw['pdf']['style'] ) ) {
+					throw new \InvalidArgumentException( esc_html__( 'Los estilos del PDF no son válidos.', 'toolsbox-registros' ) );
+				}
+				// Un interruptor desmarcado no se envía: se guarda como falso. PdfStyle valida el resto.
+				foreach ( \Codwelt\ToolsBoxRegistros\Export\PdfStyle::schema() as $name => $spec ) {
+					if ( 'bool' === $spec['type'] ) {
+						$value = $raw['pdf']['style'][ $name ] ?? '0';
+						if ( ! in_array( $value, array( '0', '1', false, true ), true ) ) {
+							throw new \InvalidArgumentException( esc_html__( 'Una opción de estilo del PDF no es válida.', 'toolsbox-registros' ) );
+						}
+						$raw['pdf']['style'][ $name ] = '1' === $value || true === $value;
+					} elseif ( 'color' === $spec['type'] && empty( $spec['required'] ) && ! isset( $raw['pdf']['style'][ $name ] ) ) {
+						$raw['pdf']['style'][ $name ] = '';
+					}
+				}
+			}
 		}
 		$capacity = filter_var(
 			$raw['capacity'] ?? '0',
@@ -561,8 +578,8 @@ final class FormEditorPage {
 						__( 'Formato de página', 'toolsbox-registros' ),
 						$design['page_format'],
 						array(
-							'letter'   => __( 'Carta (612 × 792 pt)', 'toolsbox-registros' ),
-							'japanese' => __( 'Formato carta amplio (612 × 792 pt)', 'toolsbox-registros' ),
+							'letter'   => __( 'Clásico: una sola caja (carta)', 'toolsbox-registros' ),
+							'japanese' => __( 'Por secciones, con estilos configurables (carta)', 'toolsbox-registros' ),
 						)
 					);
 					echo '<div class="tbreg-pdf-layout-controls">';
@@ -608,6 +625,7 @@ final class FormEditorPage {
 						$this->control( 'tbreg_settings[pdf][accent_color]', __( 'Color de los títulos de sección', 'toolsbox-registros' ), $design['accent_color'], 'color' );
 						?>
 					</div>
+					<?php $this->style_panel( $design['style'] ); ?>
 					<div data-tbreg-dependent="pdf_receipt"><?php $this->control( 'tbreg_settings[receipt_text]', __( 'Texto de la segunda página del PDF', 'toolsbox-registros' ), $settings['receipt_text'], 'textarea' ); ?></div>
 					<div data-tbreg-dependent="pdf_enrollment">
 						<?php $this->logo_control( $design['logo_id'] ); ?>
@@ -889,6 +907,179 @@ final class FormEditorPage {
 			echo '<option value="' . esc_attr( $key ) . '" ' . selected( $key, $value, false ) . '>' . esc_html( $text ) . '</option>';
 		}
 		echo '</select></label>';
+	}
+
+	/**
+	 * Etiquetas de los estilos del PDF, agrupadas como se muestran en el editor.
+	 *
+	 * @return array<string,array<string,array{0:string,1?:array<string,string>}>>
+	 */
+	private static function style_groups(): array {
+		$align = array(
+			'left'   => __( 'Izquierda', 'toolsbox-registros' ),
+			'center' => __( 'Centrada', 'toolsbox-registros' ),
+			'right'  => __( 'Derecha', 'toolsbox-registros' ),
+		);
+		return array(
+			__( 'Cajas de sección', 'toolsbox-registros' ) => array(
+				'section_header'           => array(
+					__( 'Título de sección', 'toolsbox-registros' ),
+					array(
+						'band' => __( 'Banda de ancho completo', 'toolsbox-registros' ),
+						'tab'  => __( 'Pestaña sobre el borde', 'toolsbox-registros' ),
+						'none' => __( 'Solo texto', 'toolsbox-registros' ),
+					),
+				),
+				'section_title_background' => array( __( 'Fondo del título (sin personalizar: color de títulos de sección)', 'toolsbox-registros' ) ),
+				'section_title_color'      => array( __( 'Texto del título', 'toolsbox-registros' ) ),
+				'section_title_size'       => array( __( 'Tamaño del título (pt)', 'toolsbox-registros' ) ),
+				'section_title_radius'     => array( __( 'Radio de la pestaña (pt)', 'toolsbox-registros' ) ),
+				'section_title_uppercase'  => array( __( 'Títulos en mayúsculas', 'toolsbox-registros' ) ),
+				'card_border_color'        => array( __( 'Borde de las cajas (sin personalizar: color de títulos de sección)', 'toolsbox-registros' ) ),
+				'card_border_width'        => array( __( 'Grosor del borde (pt, 0 sin borde)', 'toolsbox-registros' ) ),
+				'card_radius'              => array( __( 'Radio de las esquinas (pt)', 'toolsbox-registros' ) ),
+				'card_background'          => array( __( 'Fondo de las cajas (sin personalizar: transparente)', 'toolsbox-registros' ) ),
+				'card_padding_x'           => array( __( 'Relleno horizontal (pt)', 'toolsbox-registros' ) ),
+				'card_padding_y'           => array( __( 'Relleno vertical (pt)', 'toolsbox-registros' ) ),
+				'card_gap'                 => array( __( 'Separación entre cajas (pt)', 'toolsbox-registros' ) ),
+			),
+			__( 'Títulos de los grupos de opciones', 'toolsbox-registros' ) => array(
+				'group_title_background' => array( __( 'Fondo (sin personalizar: color de títulos de sección)', 'toolsbox-registros' ) ),
+				'group_title_color'      => array( __( 'Texto', 'toolsbox-registros' ) ),
+				'group_title_width'      => array(
+					__( 'Ancho de la banda', 'toolsbox-registros' ),
+					array(
+						'fit'  => __( 'Ajustada al texto', 'toolsbox-registros' ),
+						'full' => __( 'Todo el ancho del campo', 'toolsbox-registros' ),
+					),
+				),
+				'group_title_alignment'  => array( __( 'Alineación', 'toolsbox-registros' ), array( 'inherit' => __( 'Igual que los títulos', 'toolsbox-registros' ) ) + $align ),
+				'group_title_radius'     => array( __( 'Radio de las esquinas (pt)', 'toolsbox-registros' ) ),
+			),
+			__( 'Campos de texto', 'toolsbox-registros' )  => array(
+				'input_style'      => array(
+					__( 'Estilo de los campos', 'toolsbox-registros' ),
+					array(
+						'underline' => __( 'Etiqueta arriba y línea debajo', 'toolsbox-registros' ),
+						'inline'    => __( 'Etiqueta y línea en el mismo renglón', 'toolsbox-registros' ),
+						'box'       => __( 'Etiqueta arriba y recuadro', 'toolsbox-registros' ),
+					),
+				),
+				'label_color'      => array( __( 'Color de las etiquetas', 'toolsbox-registros' ) ),
+				'label_size'       => array( __( 'Tamaño de las etiquetas (pt)', 'toolsbox-registros' ) ),
+				'label_uppercase'  => array( __( 'Etiquetas en mayúsculas', 'toolsbox-registros' ) ),
+				'label_bold'       => array( __( 'Etiquetas en negrita', 'toolsbox-registros' ) ),
+				'value_color'      => array( __( 'Color de las respuestas', 'toolsbox-registros' ) ),
+				'input_line_color' => array( __( 'Color de líneas y recuadros', 'toolsbox-registros' ) ),
+				'input_line_width' => array( __( 'Grosor de líneas y recuadros (pt)', 'toolsbox-registros' ) ),
+				'input_background' => array( __( 'Fondo del recuadro (sin personalizar: transparente)', 'toolsbox-registros' ) ),
+				'input_radius'     => array( __( 'Radio del recuadro (pt)', 'toolsbox-registros' ) ),
+			),
+			__( 'Casillas y radios', 'toolsbox-registros' ) => array(
+				'checkbox_position'     => array(
+					__( 'Posición de la casilla', 'toolsbox-registros' ),
+					array(
+						'before' => __( 'Antes del texto', 'toolsbox-registros' ),
+						'after'  => __( 'Después del texto, alineadas en columna', 'toolsbox-registros' ),
+					),
+				),
+				'checkbox_size'         => array( __( 'Tamaño de la casilla (pt)', 'toolsbox-registros' ) ),
+				'checkbox_border_color' => array( __( 'Borde de la casilla', 'toolsbox-registros' ) ),
+				'checkbox_border_width' => array( __( 'Grosor del borde (pt)', 'toolsbox-registros' ) ),
+				'checkbox_radius'       => array( __( 'Radio de la casilla (pt)', 'toolsbox-registros' ) ),
+				'checkbox_background'   => array( __( 'Fondo de la casilla (sin personalizar: transparente)', 'toolsbox-registros' ) ),
+				'checkbox_mark_color'   => array( __( 'Marca de la casilla (sin personalizar: color principal)', 'toolsbox-registros' ) ),
+				'radio_shape'           => array(
+					__( 'Forma de los radios y listas de una opción', 'toolsbox-registros' ),
+					array(
+						'square' => __( 'Cuadrada, como las casillas', 'toolsbox-registros' ),
+						'circle' => __( 'Circular', 'toolsbox-registros' ),
+					),
+				),
+				'radio_border_color'    => array( __( 'Borde de los radios (sin personalizar: igual que las casillas)', 'toolsbox-registros' ) ),
+				'radio_mark_color'      => array( __( 'Marca de los radios (sin personalizar: igual que las casillas)', 'toolsbox-registros' ) ),
+				'option_text_color'     => array( __( 'Color del texto de las opciones', 'toolsbox-registros' ) ),
+				'option_size'           => array( __( 'Tamaño del texto de las opciones (pt)', 'toolsbox-registros' ) ),
+				'option_row_height'     => array( __( 'Alto de cada fila de opciones (pt)', 'toolsbox-registros' ) ),
+				'options_striped'       => array( __( 'Filas de opciones alternadas con fondo', 'toolsbox-registros' ) ),
+				'stripe_color'          => array( __( 'Color de las filas alternadas', 'toolsbox-registros' ) ),
+			),
+			__( 'Texto, fecha y foto', 'toolsbox-registros' ) => array(
+				'text_color'         => array( __( 'Color del texto general', 'toolsbox-registros' ) ),
+				'text_size'          => array( __( 'Tamaño del texto general (pt)', 'toolsbox-registros' ) ),
+				'muted_color'        => array( __( 'Color de textos secundarios', 'toolsbox-registros' ) ),
+				'date_style'         => array(
+					__( 'Fecha de la cabecera', 'toolsbox-registros' ),
+					array(
+						'line' => __( 'Con línea', 'toolsbox-registros' ),
+						'box'  => __( 'En recuadro', 'toolsbox-registros' ),
+					),
+				),
+				'photo_border_color' => array( __( 'Borde del recuadro de foto', 'toolsbox-registros' ) ),
+				'photo_radius'       => array( __( 'Radio del recuadro de foto (pt)', 'toolsbox-registros' ) ),
+			),
+		);
+	}
+
+	/**
+	 * Controles de los estilos gráficos del PDF por secciones.
+	 *
+	 * @param array<string,mixed> $style Estilos guardados.
+	 * @return void
+	 */
+	private function style_panel( array $style ): void {
+		$schema = \Codwelt\ToolsBoxRegistros\Export\PdfStyle::schema();
+		echo '<div class="tbreg-pdf-style" data-tbreg-dependent="pdf_compact">';
+		echo '<h3>' . esc_html__( 'Estilos del PDF por secciones', 'toolsbox-registros' ) . '</h3>';
+		echo '<p class="description">' . esc_html__( 'Bordes, radios, colores, rellenos y tamaños de cajas, campos y casillas. Las medidas van en puntos (72 pt = 1 pulgada). Los cambios se ven al guardar y abrir el formato en blanco.', 'toolsbox-registros' ) . '</p>';
+		echo '<p class="tbreg-pdf-style-presets">';
+		echo '<button type="button" class="button" data-tbreg-style-preset="' . esc_attr( (string) wp_json_encode( \Codwelt\ToolsBoxRegistros\Export\PdfStyle::institutional() ) ) . '">' . esc_html__( 'Aplicar estilo institucional', 'toolsbox-registros' ) . '</button> ';
+		echo '<button type="button" class="button-link" data-tbreg-style-preset="' . esc_attr( (string) wp_json_encode( \Codwelt\ToolsBoxRegistros\Export\PdfStyle::defaults() ) ) . '">' . esc_html__( 'Restablecer estilos', 'toolsbox-registros' ) . '</button>';
+		echo '</p>';
+		foreach ( self::style_groups() as $group => $items ) {
+			echo '<details class="tbreg-pdf-style-group"><summary>' . esc_html( $group ) . '</summary><div class="tbreg-pdf-style-grid">';
+			foreach ( $items as $key => $item ) {
+				$this->style_control( $key, $item[0], $schema[ $key ], $style[ $key ] ?? $schema[ $key ]['default'], $item[1] ?? array() );
+			}
+			echo '</div></details>';
+		}
+		echo '</div>';
+	}
+
+	/**
+	 * Un control de estilo según su tipo.
+	 *
+	 * @param string               $key Estilo.
+	 * @param string               $label Etiqueta visible.
+	 * @param array<string,mixed>  $spec Esquema del estilo.
+	 * @param mixed                $value Valor guardado.
+	 * @param array<string,string> $choices Opciones visibles para listas.
+	 * @return void
+	 */
+	private function style_control( string $key, string $label, array $spec, mixed $value, array $choices ): void {
+		$name = 'tbreg_settings[pdf][style][' . $key . ']';
+		switch ( $spec['type'] ) {
+			case 'bool':
+				$this->checkbox_control( $name, $label, (bool) $value );
+				return;
+			case 'choice':
+				$this->select_control( $name, $label, (string) $value, $choices );
+				return;
+			case 'number':
+				$step = $spec['max'] <= 4 ? '0.05' : '0.5';
+				echo '<label class="tbreg-control"><span>' . esc_html( $label ) . '</span><input type="number" name="' . esc_attr( $name ) . '" value="' . esc_attr( (string) (float) $value ) . '" min="' . esc_attr( (string) $spec['min'] ) . '" max="' . esc_attr( (string) $spec['max'] ) . '" step="' . esc_attr( $step ) . '"></label>';
+				return;
+		}
+		if ( ! empty( $spec['required'] ) ) {
+			$this->control( $name, $label, (string) $value, 'color' );
+			return;
+		}
+		// Un color opcional se desactiva para heredar: el navegador no envía campos desactivados.
+		$custom = '' !== (string) $value;
+		echo '<div class="tbreg-control tbreg-style-color" role="group" aria-label="' . esc_attr( $label ) . '"><span>' . esc_html( $label ) . '</span><span class="tbreg-style-color-row">';
+		echo '<label><input type="checkbox" data-tbreg-color-toggle' . checked( $custom, true, false ) . '> ' . esc_html__( 'Personalizar', 'toolsbox-registros' ) . '</label>';
+		echo '<input type="color" name="' . esc_attr( $name ) . '" value="' . esc_attr( $custom ? (string) $value : '#ffffff' ) . '" aria-label="' . esc_attr( $label ) . '"' . disabled( $custom, false, false ) . '>';
+		echo '</span></div>';
 	}
 
 	/**

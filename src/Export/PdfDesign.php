@@ -21,28 +21,29 @@ final class PdfDesign {
 	 */
 	public static function defaults(): array {
 		return array(
-			'template'      => 'receipt',
-			'page_format'   => 'letter',
-			'top_margin'    => 58,
-			'bottom_margin' => 16,
-			'field_padding' => 22,
-			'text_alignment' => 'left',
-			'title_alignment' => 'left',
-			'page_background' => 'none',
+			'template'           => 'receipt',
+			'page_format'        => 'letter',
+			'top_margin'         => 58,
+			'bottom_margin'      => 16,
+			'field_padding'      => 22,
+			'text_alignment'     => 'left',
+			'title_alignment'    => 'left',
+			'page_background'    => 'none',
 			'page_background_id' => 0,
-			'primary_color' => '#123b5c',
-			'accent_color'  => '#b3121f',
-			'logo_id'       => 0,
-			'title'         => '',
-			'subtitle'      => '',
-			'intro'         => '',
-			'terms'         => '',
-			'office_fields' => '',
-			'signatures'    => __( "Nombre(s) y apellidos del estudiante\nNombre(s) y apellidos del acudiente", 'toolsbox-registros' ),
-			'footer'        => '',
-			'show_options'  => true,
-			'photo_box'     => true,
-			'watermark'     => false,
+			'primary_color'      => '#123b5c',
+			'accent_color'       => '#b3121f',
+			'logo_id'            => 0,
+			'title'              => '',
+			'subtitle'           => '',
+			'intro'              => '',
+			'terms'              => '',
+			'office_fields'      => '',
+			'signatures'         => __( "Nombre(s) y apellidos del estudiante\nNombre(s) y apellidos del acudiente", 'toolsbox-registros' ),
+			'footer'             => '',
+			'show_options'       => true,
+			'photo_box'          => true,
+			'watermark'          => false,
+			'style'              => PdfStyle::defaults(),
 		);
 	}
 	/**
@@ -59,6 +60,10 @@ final class PdfDesign {
 		$result = array();
 		foreach ( self::defaults() as $name => $default ) {
 			$value = $raw[ $name ] ?? $default;
+			if ( 'style' === $name ) {
+				$result[ $name ] = PdfStyle::normalize( $value );
+				continue;
+			}
 			if ( is_bool( $default ) ) {
 				if ( ! is_bool( $value ) ) {
 					throw new \InvalidArgumentException( esc_html__( 'Las opciones del diseño del PDF deben ser booleanas.', 'toolsbox-registros' ) );

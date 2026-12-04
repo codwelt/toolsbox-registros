@@ -12,6 +12,7 @@ namespace Codwelt\ToolsBoxRegistros\Tests\Unit;
 use Codwelt\ToolsBoxRegistros\Domain\Form;
 use Codwelt\ToolsBoxRegistros\Export\PdfDesign;
 use Codwelt\ToolsBoxRegistros\Export\PdfDocument;
+use Codwelt\ToolsBoxRegistros\Export\PdfStyle;
 use Codwelt\ToolsBoxRegistros\Export\RegistrationPdf;
 use PHPUnit\Framework\TestCase;
 
@@ -145,9 +146,100 @@ final class EnrollmentPdfTest extends TestCase {
 		$this->assertSame( 1, substr_count( $pdf->bytes(), '/Subtype /Image' ) );
 	}
 
+	public function test_styles_default_to_previous_design_and_accept_form_strings(): void {
+		$form = Form::fromArray( tbreg_test_form_data() );
+		$this->assertSame( PdfStyle::defaults(), $form->settings()['pdf']['style'] );
+		$style = PdfStyle::normalize(
+			array(
+				'card_radius'     => '12.5',
+				'options_striped' => '1',
+				'label_bold'      => '0',
+				'card_background' => '',
+				'stripe_color'    => '#ABCDEF',
+				'section_header'  => 'tab',
+			)
+		);
+		$this->assertSame( 12.5, $style['card_radius'] );
+		$this->assertTrue( $style['options_striped'] );
+		$this->assertFalse( $style['label_bold'] );
+		$this->assertSame( '', $style['card_background'] );
+		$this->assertSame( 'tab', $style['section_header'] );
+		$this->assertSame( PdfStyle::institutional(), PdfStyle::normalize( PdfStyle::institutional() ) );
+	}
+
+	public function test_rejects_invalid_styles(): void {
+		foreach ( array( array( 'card_radius' => 99 ), array( 'card_radius' => 'mucho' ), array( 'section_header' => 'otro' ), array( 'stripe_color' => '' ), array( 'card_border_color' => 'rojo' ), array( 'options_striped' => 'si' ) ) as $style ) {
+			try {
+				PdfStyle::normalize( $style );
+				$this->fail( 'Se aceptó un estilo inválido: ' . wp_json_encode( $style ) );
+			} catch ( \InvalidArgumentException $exception ) {
+				$this->assertNotSame( '', $exception->getMessage() );
+			}
+		}
+		$this->expectException( \InvalidArgumentException::class );
+		PdfStyle::normalize( 'tab' );
+	}
+
+	public function test_compact_styles_change_the_drawing(): void {
+		$pdf   = array(
+			'template'        => 'enrollment',
+			'page_format'     => 'japanese',
+			'page_background' => 'none',
+		);
+		$entry = array( 'id' => 3, 'created_at' => '2026-10-21 10:00:00', 'status' => 'confirmed' );
+		$build = static function ( array $design ) use ( $entry ): string {
+			$data                    = tbreg_test_form_data();
+			$data['settings']['pdf'] = $design;
+			return ( new RegistrationPdf() )->build( Form::fromArray( $data ), $entry, array( 'f_city' => 'bogota' ) );
+		};
+		$plain = $this->all_content( $build( $pdf ) );
+		$style = array_merge(
+			PdfStyle::institutional(),
+			array(
+				'card_background' => '#fafafa',
+				'radio_shape'     => 'circle',
+				'radio_mark_color' => '#00ff00',
+				'stripe_color'    => '#0000ff',
+			)
+		);
+		$styled = $this->all_content( $build( $pdf + array( 'style' => $style ) ) );
+		$this->assertStringNotContainsString( '0.000 0.000 1.000 rg', $plain );
+		$this->assertStringContainsString( '0.000 0.000 1.000 rg', $styled, 'Filas alternadas con el color configurado.' );
+		$this->assertStringContainsString( 'q 0.000 1.000 0.000 rg', $styled, 'El radio elegido usa la marca de radio.' );
+		$this->assertMatchesRegularExpression( '~q 0\.980 0\.980 0\.980 rg [^\n]* f Q~', $styled, 'Las cajas llevan el relleno configurado.' );
+		$this->assertLessThan( strpos( $styled, 'q 0.702 0.071 0.122 rg' ), strpos( $styled, 'q 0.980 0.980 0.980 rg' ), 'El relleno de la caja queda debajo de su título.' );
+	}
+
+	public function test_rounded_box_draws_fill_and_stroke_or_nothing(): void {
+		$pdf   = new PdfDocument();
+		$pdf->page();
+		$pages = ( new \ReflectionClass( PdfDocument::class ) )->getProperty( 'pages' );
+		$pages->setAccessible( true );
+		$pdf->rounded_box( 10, 10, 20, 20, 10, '1 0 0', '0 0 1', 1 );
+		$pdf->rounded_box( 10, 10, 20, 20, 0, '', '', 1 );
+		$mark = $pdf->mark();
+		$pdf->rectangle( 0, 0, 5, 5, '0 1 0' );
+		$pdf->insert_at( $mark, static fn ( PdfDocument $document ) => $document->rectangle( 0, 0, 5, 5, '0 0 0' ) );
+		$content = $pages->getValue( $pdf )[0];
+		$this->assertSame( 1, substr_count( $content, ' B Q' ), 'Relleno y borde a la vez; sin colores no se dibuja nada.' );
+		$this->assertLessThan( strpos( $content, 'q 0 1 0 rg' ), strpos( $content, 'q 0 0 0 rg' ) );
+	}
+
 	public function test_watermark_must_be_boolean(): void {
 		$this->expectException( \InvalidArgumentException::class );
 		PdfDesign::normalize( array( 'watermark' => '1' ) );
+	}
+
+	/**
+	 * Todos los streams comprimidos que se pueden descomprimir, en orden.
+	 */
+	private function all_content( string $pdf ): string {
+		preg_match_all( "~<< /Length (\d+) /Filter /FlateDecode>>\nstream\n~", $pdf, $matches, PREG_OFFSET_CAPTURE );
+		$content = '';
+		foreach ( $matches[0] as $index => $match ) {
+			$content .= (string) @gzuncompress( substr( $pdf, $match[1] + strlen( $match[0] ), (int) $matches[1][ $index ][0] ) );
+		}
+		return $content;
 	}
 
 	/**
