@@ -149,6 +149,8 @@
 		updateSettingsUI();
 		refreshSummaries();
 		refreshStyleUI();
+		refreshHeaderChoices();
+		refreshTitleSample();
 		if (checksReady) runChecks();
 	};
 	// Estilos del PDF: un color opcional desactivado hereda; los preajustes rellenan todos los controles.
@@ -192,7 +194,7 @@
 			'--title-bg': color('section_title_background', accent), '--title-color': color('section_title_color', '#ffffff'), '--title-size': size('section_title_size'), '--title-radius': size('section_title_radius'),
 			'--border-color': color('card_border_color', accent), '--border-w': Number(read('card_border_width')) > 0 ? Math.max(1, Number(read('card_border_width')) * pt) + 'px' : '0px', '--radius': size('card_radius'), '--card-bg': color('card_background', 'transparent'),
 			'--pad-x': size('card_padding_x'), '--pad-y': size('card_padding_y'), '--gap': size('card_gap'),
-			'--group-bg': color('group_title_background', accent), '--group-color': color('group_title_color', '#ffffff'), '--group-radius': size('group_title_radius'),
+			'--group-bg': color('group_title_background', accent), '--group-color': color('group_title_color', '#ffffff'), '--group-radius': size('group_title_radius'), '--group-gap': size('group_title_gap'), '--group-spacing': size('group_spacing'),
 			'--label-color': color('label_color', '#1a1a1a'), '--label-size': size('label_size'), '--value-color': color('value_color', '#1a1a1a'),
 			'--line-color': color('input_line_color', '#6b6b6b'), '--line-w': Math.max(1, Number(read('input_line_width')) * pt) + 'px', '--input-bg': color('input_background', 'transparent'), '--input-radius': size('input_radius'),
 			'--check-size': size('checkbox_size'), '--check-border': color('checkbox_border_color', '#1a1a1a'), '--check-bw': Math.max(1, Number(read('checkbox_border_width')) * pt) + 'px', '--check-radius': size('checkbox_radius'), '--check-bg': color('checkbox_background', 'transparent'), '--mark': mark,
@@ -276,6 +278,99 @@
 		});
 		remove.addEventListener('click', () => setBackground(0, ''));
 	}
+	// Fuentes .ttf de la biblioteca de medios (título y encabezado) con vista previa en la fuente real.
+	const fontFamilies = { title: '', header: '' };
+	const loadFont = (key, url) => {
+		fontFamilies[key] = '';
+		if (!url || !window.FontFace || !document.fonts) { refreshTitleSample(); return; }
+		const family = 'tbreg-' + key + '-' + Math.random().toString(36).slice(2);
+		new window.FontFace(family, 'url("' + url.replace(/"/g, '%22') + '")').load().then(face => { document.fonts.add(face); fontFamilies[key] = family; refreshTitleSample(); }).catch(() => refreshTitleSample());
+	};
+	const familyFor = key => {
+		const chain = [fontFamilies[key], key === 'header' ? fontFamilies.title : ''].filter(Boolean).map(name => '"' + name + '"');
+		return chain.concat(['"DejaVu Sans"', 'Verdana', 'sans-serif']).join(', ');
+	};
+	const pdfSetting = name => form.elements.namedItem('tbreg_settings[pdf][' + name + ']');
+	const headerField = form.querySelector('[data-tbreg-header-field]');
+	const headerTry = form.querySelector('[data-tbreg-header-try]');
+	const choiceFields = () => fields.filter(field => !field.archived && ['radio', 'select', 'checkbox'].includes(field.type));
+	const headerMapped = (label, value) => {
+		for (const line of (pdfSetting('header_map')?.value || '').split(/\r?\n/)) {
+			const at = line.indexOf('='); if (at < 0) continue;
+			const from = line.slice(0, at).trim().toLocaleLowerCase(); const to = line.slice(at + 1).trim();
+			if (from && to && (from === label.trim().toLocaleLowerCase() || from === String(value).trim().toLocaleLowerCase())) return to;
+		}
+		return label;
+	};
+	const refreshHeaderChoices = () => {
+		if (!headerField) return;
+		const current = headerField.value;
+		const available = choiceFields();
+		[...headerField.options].forEach(option => { if (option.value) option.remove(); });
+		available.forEach(field => headerField.add(new Option(field.label || field.key, field.key)));
+		if (current && !available.some(field => field.key === current)) headerField.add(new Option(labels.headerMissing, current));
+		headerField.value = current;
+		const field = available.find(item => item.key === current);
+		const tried = headerTry.value;
+		headerTry.replaceChildren(...(field?.options || []).map(option => new Option(option.label, option.value)));
+		if ([...headerTry.options].some(option => option.value === tried)) headerTry.value = tried;
+		form.querySelector('[data-tbreg-header-options]').hidden = !current;
+	};
+	const refreshHeaderPreview = () => {
+		const preview = form.querySelector('[data-tbreg-header-preview]');
+		if (!preview || form.querySelector('[data-tbreg-header-options]').hidden) return;
+		const sample = preview.querySelector('[data-tbreg-font-sample="header"]');
+		const field = choiceFields().find(item => item.key === headerField.value);
+		const option = (field?.options || []).find(item => String(item.value) === headerTry.value) || field?.options?.[0];
+		const text = option ? headerMapped(option.label, option.value) : '';
+		const scale = preview.clientWidth / 612 || 0.5;
+		const size = (Number(pdfSetting('header_size')?.value) || 24); const top = Number(pdfSetting('header_top')?.value || 0); const margin = Number(pdfSetting('header_margin')?.value || 0);
+		const align = form.querySelector('[name="tbreg_settings[pdf][header_alignment]"]:checked')?.value || 'left';
+		sample.textContent = pdfSetting('header_uppercase')?.checked ? text.toLocaleUpperCase() : text;
+		Object.assign(sample.style, { fontFamily: familyFor('header'), fontWeight: pdfSetting('header_bold')?.checked ? '700' : '400', fontSize: size * scale + 'px', color: pdfSetting('header_color')?.value || '#ffffff', top: (top - size * 0.8) * scale + 'px', left: align === 'left' ? margin * scale + 'px' : 'auto', right: align === 'right' ? margin * scale + 'px' : 'auto', width: align === 'center' ? '100%' : 'auto', textAlign: align });
+		const background = pdfSetting('page_background')?.value || 'none'; const custom = form.querySelector('.tbreg-pdf-background img');
+		const image = preview.querySelector('img');
+		const source = background === 'codwelt' ? pageDiagram?.dataset.codwelt : background === 'custom' && custom && !custom.hidden ? custom.getAttribute('src') : '';
+		image.hidden = !source; if (source && image.getAttribute('src') !== source) image.src = source;
+		preview.style.setProperty('--band', background === 'none' ? pdfColor('primary_color') : 'transparent');
+		preview.style.height = Math.max(70, (Math.max(top, 48) + size * 0.6 + 30) * scale) + 'px';
+	};
+	const refreshTitleSample = () => {
+		refreshHeaderPreview();
+		const titleSample = form.querySelector('[data-tbreg-title-sample]');
+		if (!titleSample) return;
+		const sections = pdfSetting('page_format')?.value === 'japanese';
+		const text = pdfSetting('title')?.value.trim() || (sections ? labels.titleDefault : labels.siteName);
+		const size = Number(pdfSetting('title_size')?.value) || (sections ? 14 : 16); const color = pdfSetting('title_color');
+		titleSample.textContent = pdfSetting('title_uppercase')?.checked ? text.toLocaleUpperCase() : text;
+		titleSample.style.fontFamily = familyFor('title');
+		titleSample.style.fontWeight = pdfSetting('title_bold')?.checked ? '700' : '400';
+		titleSample.style.fontSize = Math.min(48, size * 1.5) + 'px';
+		titleSample.style.color = color && !color.disabled ? color.value : pdfColor('primary_color');
+	};
+	form.querySelectorAll('.tbreg-pdf-font').forEach(control => {
+		const key = control.dataset.tbregFontFor;
+		const input = control.querySelector('input'); const name = control.querySelector('[data-tbreg-font-name]'); const remove = control.querySelector('[data-tbreg-font="remove"]');
+		const setFont = (id, filename, url) => { input.value = String(id); name.textContent = filename || (key === 'header' ? labels.fontSameAsTitle : labels.fontDefault); remove.hidden = !id; loadFont(key, url); input.dispatchEvent(new Event('change', { bubbles: true })); };
+		let frame = null;
+		control.querySelector('[data-tbreg-font="choose"]').addEventListener('click', () => {
+			if (!window.wp || !window.wp.media) return;
+			frame = frame || window.wp.media({ title: labels.fontTitle, button: { text: labels.fontButton }, library: { type: 'font' }, multiple: false });
+			frame.off('select').on('select', () => { const file = frame.state().get('selection').first().toJSON(); setFont(file.id, file.filename || file.title, file.url); });
+			frame.open();
+		});
+		remove.addEventListener('click', () => setFont(0, '', ''));
+		loadFont(key, control.dataset.url);
+	});
+	headerTry?.addEventListener('change', refreshHeaderPreview);
+	form.querySelector('[data-tbreg-header-fill]')?.addEventListener('click', () => {
+		const map = pdfSetting('header_map'); const field = choiceFields().find(item => item.key === headerField.value);
+		if (!map || !field) return;
+		const lines = map.value.split(/\r?\n/).filter(line => line.trim());
+		const known = lines.map(line => line.split('=')[0].trim().toLocaleLowerCase());
+		field.options.filter(option => !known.includes(String(option.label).trim().toLocaleLowerCase())).forEach(option => lines.push(option.label + ' = ' + option.label));
+		map.value = lines.join('\n'); map.dispatchEvent(new Event('input', { bubbles: true })); map.focus();
+	});
 	// Las tarjetas de tipo de PDF fijan la plantilla y el formato de página que se guardan.
 	const pdfKinds = { receipt: ['receipt', 'letter'], classic: ['enrollment', 'letter'], sections: ['enrollment', 'japanese'] };
 	form.querySelectorAll('[name="tbreg_pdf_kind"]').forEach(radio => radio.addEventListener('change', () => {

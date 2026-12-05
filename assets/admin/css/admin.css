@@ -592,3 +592,32 @@
 .tbreg-align .tbreg-segment, .tbreg-range .description { font-weight: normal; }
 .tbreg-range .description { color: #50575e; }
 .tbreg-page-bottom span { transform: translateY(calc(-100% - 2px)); }
+.tbreg-mock-options { margin-top: var(--group-gap, 0) !important; }
+.tbreg-mock-field + .tbreg-mock-group, .tbreg-mock-options + .tbreg-mock-group { margin-top: calc(4px + var(--group-spacing, 0px)); }
+
+/* Paso 2 · Apariencia del título del PDF. */
+.tbreg-title-style { margin: 8px 0 16px; padding: 12px 14px; border: 1px solid #dcdcde; border-radius: 6px; background: #fff; }
+.tbreg-title-style legend { padding: 0 6px; font-weight: 600; }
+.tbreg-title-preview { display: flex; align-items: center; min-height: 64px; margin-bottom: 10px; padding: 10px 14px; overflow: hidden; border-radius: 4px; background: repeating-linear-gradient(0deg, #fff 0 23px, #f6f7f7 23px 24px); box-shadow: inset 0 0 0 1px #f0f0f1; }
+.tbreg-title-preview span { line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tbreg-title-style-grid { display: grid; grid-template-columns: minmax(240px, 2fr) minmax(130px, 1fr) minmax(170px, 1fr); gap: 0 16px; align-items: start; }
+.tbreg-title-flags { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 24px; }
+.tbreg-pdf-font-name { display: flex; align-items: center; gap: 4px; margin: 2px 0 6px; font-weight: normal; word-break: break-all; }
+.tbreg-title-style > .description { margin: 6px 0 0; }
+@media (max-width: 900px) { .tbreg-title-style-grid { grid-template-columns: 1fr; } }
+
+/* Paso 2 · Nombre del curso en el encabezado. */
+.tbreg-header-label > .description:first-of-type { margin: 0 0 8px; }
+.tbreg-header-preview-wrap { margin: 4px 0 12px; }
+.tbreg-header-preview { position: relative; width: 100%; max-width: 612px; overflow: hidden; border: 1px solid #dcdcde; background: linear-gradient(var(--band, transparent) 0 0) top / 100% 48px no-repeat, #fff; }
+.tbreg-header-preview img { position: absolute; top: 0; left: 0; width: 100%; height: auto; }
+.tbreg-header-preview span { position: absolute; white-space: nowrap; line-height: 1; }
+.tbreg-header-try { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; color: #50575e; }
+.tbreg-header-map textarea { width: 100%; font-family: inherit; }
+.tbreg-header-map .button { margin-top: 6px; }
+.tbreg-header-map > label { display: block; margin-bottom: 4px; font-weight: 600; }
+.tbreg-header-map .description { display: block; margin-top: 4px; }
+.tbreg-header-position { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 20px; margin: 8px 0; }
+.tbreg-header-map .description { font-weight: normal; color: #50575e; }
+.tbreg-control.tbreg-header-map .button { align-self: flex-start; }
+.tbreg-header-position .tbreg-align { grid-column: 1 / -1; }

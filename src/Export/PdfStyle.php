@@ -123,6 +123,18 @@ final class PdfStyle {
 				'default' => 'inherit',
 				'choices' => array( 'inherit', 'left', 'center', 'right' ),
 			),
+			'group_title_gap'          => array(
+				'type'    => 'number',
+				'default' => 0,
+				'min'     => 0,
+				'max'     => 30,
+			),
+			'group_spacing'            => array(
+				'type'    => 'number',
+				'default' => 0,
+				'min'     => 0,
+				'max'     => 40,
+			),
 			// Campos de texto.
 			'input_style'              => array(
 				'type'    => 'choice',

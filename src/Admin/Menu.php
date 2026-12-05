@@ -96,6 +96,8 @@ final class Menu {
 		add_action( 'admin_post_tbreg_save_entry', array( $this->entry_detail, 'handle_save' ) );
 		add_filter( 'set-screen-option', array( EntriesPage::class, 'screen_option' ), 10, 3 );
 		add_action( 'admin_post_tbreg_save_captcha', array( new SettingsPage(), 'handle_save' ) );
+		add_filter( 'upload_mimes', array( self::class, 'font_mimes' ) );
+		add_filter( 'wp_check_filetype_and_ext', array( self::class, 'check_font' ), 10, 3 );
 	}
 
 	/**
@@ -348,6 +350,13 @@ final class Menu {
 			'logoButton'       => __( 'Usar como logo', 'toolsbox-registros' ),
 			'backgroundTitle'  => __( 'Membrete del PDF', 'toolsbox-registros' ),
 			'backgroundButton' => __( 'Usar como membrete', 'toolsbox-registros' ),
+			'fontTitle'        => __( 'Fuente del título (archivo .ttf)', 'toolsbox-registros' ),
+			'fontButton'       => __( 'Usar esta fuente', 'toolsbox-registros' ),
+			'fontDefault'      => __( 'DejaVu Sans (incluida)', 'toolsbox-registros' ),
+			'fontSameAsTitle'  => __( 'La misma del título', 'toolsbox-registros' ),
+			'headerMissing'    => __( '(campo eliminado)', 'toolsbox-registros' ),
+			'titleDefault'     => __( 'Formato de inscripción y matrícula', 'toolsbox-registros' ),
+			'siteName'         => wp_strip_all_tags( get_bloginfo( 'name' ) ),
 			'mergeGeneral'     => __( 'Datos de la inscripción', 'toolsbox-registros' ),
 			'mergeFields'      => __( 'Campos del formulario', 'toolsbox-registros' ),
 			'mergeEvent'       => __( 'Nombre del evento', 'toolsbox-registros' ),
@@ -527,5 +536,39 @@ final class Menu {
 			'subjectEmpty'      => __( 'Escribe el asunto del correo.', 'toolsbox-registros' ),
 			'attendeeNoEmail'   => __( 'Para confirmar por correo al inscrito, un campo debe tener el rol «Correo principal».', 'toolsbox-registros' ),
 		);
+	}
+
+	/**
+	 * Permite subir fuentes .ttf a quien diseña formularios, para el título del PDF.
+	 *
+	 * @param array<string,string> $mimes Tipos permitidos.
+	 * @return array<string,string>
+	 */
+	public static function font_mimes( array $mimes ): array {
+		if ( current_user_can( 'tbreg_manage_forms' ) ) {
+			$mimes['ttf'] = 'font/ttf';
+		}
+		return $mimes;
+	}
+
+	/**
+	 * Reconoce un .ttf real aunque el servidor detecte otro tipo MIME genérico.
+	 *
+	 * @param array<string,mixed> $data Resultado de WordPress.
+	 * @param string              $file Ruta temporal.
+	 * @param string              $filename Nombre original.
+	 * @return array<string,mixed>
+	 */
+	public static function check_font( array $data, string $file, string $filename ): array {
+		if ( ! empty( $data['ext'] ) || 'ttf' !== strtolower( pathinfo( $filename, PATHINFO_EXTENSION ) ) || ! current_user_can( 'tbreg_manage_forms' ) || ! is_readable( $file ) ) {
+			return $data;
+		}
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Archivo temporal de la subida, solo la firma.
+		$magic = (string) file_get_contents( $file, false, null, 0, 4 );
+		if ( "\x00\x01\x00\x00" === $magic || 'true' === $magic ) {
+			$data['ext']  = 'ttf';
+			$data['type'] = 'font/ttf';
+		}
+		return $data;
 	}
 }

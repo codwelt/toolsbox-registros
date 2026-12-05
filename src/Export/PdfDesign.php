@@ -14,6 +14,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 /** Valida los ajustes de diseño y prepara colores y logo para el PDF. */
 final class PdfDesign {
 	public const TEMPLATES = array( 'receipt', 'enrollment' );
+	/** Tamaños del título; 0 es automático. */
+	public const TITLE_SIZES = array( 0, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40 );
 	/**
 	 * Valores por defecto, compatibles con formularios anteriores.
 	 *
@@ -34,6 +36,22 @@ final class PdfDesign {
 			'accent_color'       => '#b3121f',
 			'logo_id'            => 0,
 			'title'              => '',
+			'title_font_id'      => 0,
+			'title_size'         => 0,
+			'title_color'        => '',
+			'title_bold'         => true,
+			'title_uppercase'    => true,
+			'header_field'       => '',
+			'header_map'         => '',
+			'header_font_id'     => 0,
+			'header_size'        => 0,
+			'header_color'       => '#ffffff',
+			'header_alignment'   => 'left',
+			'header_top'         => 40,
+			'header_margin'      => 40,
+			'header_uppercase'   => true,
+			'header_bold'        => false,
+			'header_all_pages'   => false,
 			'subtitle'           => '',
 			'intro'              => '',
 			'terms'              => '',
@@ -72,12 +90,24 @@ final class PdfDesign {
 				if ( ! is_int( $value ) || $value < 0 ) {
 					throw new \InvalidArgumentException( esc_html__( 'El logo del PDF no es válido.', 'toolsbox-registros' ) );
 				}
+				if ( in_array( $name, array( 'title_size', 'header_size' ), true ) && ! in_array( $value, self::TITLE_SIZES, true ) ) {
+					throw new \InvalidArgumentException( esc_html__( 'El tamaño del título del PDF no es válido.', 'toolsbox-registros' ) );
+				}
+				if ( ( 'header_top' === $name && $value > 400 ) || ( 'header_margin' === $name && $value > 200 ) ) {
+					throw new \InvalidArgumentException( esc_html__( 'La posición del nombre del curso en el encabezado no es válida.', 'toolsbox-registros' ) );
+				}
+			} elseif ( 'title_color' === $name ) {
+				// Vacío: el título usa el color principal (blanco sobre la banda de color).
+				if ( ! is_string( $value ) || ( '' !== $value && 7 !== strlen( (string) sanitize_hex_color( $value ) ) ) ) {
+					throw new \InvalidArgumentException( esc_html__( 'El color del título del PDF no es válido.', 'toolsbox-registros' ) );
+				}
+				$value = '' === $value ? '' : strtolower( (string) sanitize_hex_color( $value ) );
 			} else {
 				if ( ! is_string( $value ) ) {
 					throw new \InvalidArgumentException( esc_html__( 'Los textos del diseño del PDF deben ser cadenas.', 'toolsbox-registros' ) );
 				}
 				$value = str_ends_with( $name, '_color' ) ? (string) sanitize_hex_color( $value ) : sanitize_textarea_field( $value );
-				if ( ( str_ends_with( $name, '_color' ) && 7 !== strlen( $value ) ) || ( 'template' === $name && ! in_array( $value, self::TEMPLATES, true ) ) || ( 'page_format' === $name && ! in_array( $value, array( 'letter', 'japanese' ), true ) ) || ( 'page_background' === $name && ! in_array( $value, array( 'none', 'codwelt', 'custom' ), true ) ) || ( 'text_alignment' === $name && ! in_array( $value, array( 'left', 'center', 'right' ), true ) ) || ( 'title_alignment' === $name && ! in_array( $value, array( 'left', 'center', 'right' ), true ) ) ) {
+				if ( ( str_ends_with( $name, '_color' ) && 7 !== strlen( $value ) ) || ( 'template' === $name && ! in_array( $value, self::TEMPLATES, true ) ) || ( 'page_format' === $name && ! in_array( $value, array( 'letter', 'japanese' ), true ) ) || ( 'page_background' === $name && ! in_array( $value, array( 'none', 'codwelt', 'custom' ), true ) ) || ( 'text_alignment' === $name && ! in_array( $value, array( 'left', 'center', 'right' ), true ) ) || ( 'title_alignment' === $name && ! in_array( $value, array( 'left', 'center', 'right' ), true ) ) || ( 'header_alignment' === $name && ! in_array( $value, array( 'left', 'center', 'right' ), true ) ) || ( 'header_field' === $name && ! preg_match( '/^[A-Za-z0-9_-]{0,64}$/', $value ) ) ) {
 					throw new \InvalidArgumentException( esc_html__( 'La plantilla o un color del PDF no es válido.', 'toolsbox-registros' ) );
 				}
 			}
@@ -127,6 +157,25 @@ final class PdfDesign {
 		$normalized = Photo::normalize( 'data:' . $info['mime'] . ';base64,' . base64_encode( $bytes ) );
 		return is_wp_error( $normalized ) ? '' : Photo::jpeg( $normalized );
 	}
+	/**
+	 * Carga la fuente del título desde la biblioteca de medios.
+	 *
+	 * @param int $id Adjunto con un archivo .ttf.
+	 * @return array<string,mixed>|null Fuente analizada, o null para usar la incluida.
+	 */
+	public static function font( int $id ): ?array {
+		$path = $id > 0 ? get_attached_file( $id ) : false;
+		if ( ! is_string( $path ) || ! is_readable( $path ) || filesize( $path ) > TrueTypeFont::MAX_BYTES ) {
+			return null;
+		}
+		try {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Archivo local de la biblioteca de medios.
+			return TrueTypeFont::parse( (string) file_get_contents( $path ) );
+		} catch ( \InvalidArgumentException $exception ) {
+			return null;
+		}
+	}
+
 	/**
 	 * Calcula dónde termina el membrete superior de un fondo de página.
 	 *

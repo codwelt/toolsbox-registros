@@ -12,9 +12,11 @@ namespace Codwelt\ToolsBoxRegistros\Tests\Unit;
 use Codwelt\ToolsBoxRegistros\Domain\Form;
 use Codwelt\ToolsBoxRegistros\Export\PdfDesign;
 use Codwelt\ToolsBoxRegistros\Export\PdfDocument;
+use Codwelt\ToolsBoxRegistros\Export\PdfHeaderLabel;
 use Codwelt\ToolsBoxRegistros\Export\PdfRichText;
 use Codwelt\ToolsBoxRegistros\Export\PdfStyle;
 use Codwelt\ToolsBoxRegistros\Export\RegistrationPdf;
+use Codwelt\ToolsBoxRegistros\Export\TrueTypeFont;
 use PHPUnit\Framework\TestCase;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -322,6 +324,174 @@ final class EnrollmentPdfTest extends TestCase {
 		$after   = array( 'key' => 'f_after', 'type' => 'text', 'label' => 'Después' );
 		// Título de caja «Datos de la inscripción», etiqueta del texto, título del grupo y dos opciones.
 		$this->assertGreaterThanOrEqual( $count( array( $heading, $after ) ) + 5, $count( array( $text, $choice, $heading, $after ) ) );
+	}
+
+	public function test_group_spacing_separates_option_titles_from_their_options_and_from_each_other(): void {
+		$positions = function ( float $gap, float $spacing ): array {
+			$data                    = tbreg_test_form_data();
+			$options                 = array( array( 'value' => 'a', 'label' => 'A' ), array( 'value' => 'b', 'label' => 'B' ) );
+			$data['fields']          = array(
+				array( 'key' => 'f_head', 'type' => 'heading', 'label' => 'Programa' ),
+				array( 'key' => 'f_one', 'type' => 'radio', 'label' => 'Curso', 'options' => $options ),
+				array( 'key' => 'f_two', 'type' => 'radio', 'label' => 'Nivel', 'options' => $options ),
+			);
+			$data['settings']['pdf'] = array(
+				'template'    => 'enrollment',
+				'page_format' => 'japanese',
+				'signatures'  => '',
+				'style'       => array(
+					'group_title_gap' => $gap,
+					'group_spacing'   => $spacing,
+				),
+			);
+			$pdf = ( new RegistrationPdf() )->build( Form::fromArray( $data ), array( 'id' => 0, 'created_at' => '2026-10-21 10:00:00', 'status' => 'confirmed' ), array() );
+			preg_match_all( '~ ([\d.]+) Tm <~', $this->all_content( $pdf ), $matches );
+			return array_map( 'floatval', $matches[1] );
+		};
+		$plain  = $positions( 0, 0 );
+		$spaced = $positions( 5, 7 );
+		$this->assertCount( count( $plain ), $spaced );
+		$shifts = array_values( array_unique( array_map( static fn ( float $a, float $b ): string => sprintf( '%.0F', $a - $b ), $plain, $spaced ) ) );
+		sort( $shifts );
+		// Opciones del primer grupo bajan 5; el título del segundo, 5 + 7; sus opciones, 5 + 7 + 5.
+		$this->assertSame( array( '0', '5', '12', '17' ), $shifts );
+	}
+
+	public function test_truetype_reader_matches_bundled_metrics_and_rejects_unusable_fonts(): void {
+		$bytes   = (string) file_get_contents( TBREG_PATH . 'assets/fonts/DejaVuSans.ttf' );
+		$font    = TrueTypeFont::parse( $bytes );
+		$metrics = json_decode( (string) file_get_contents( TBREG_PATH . 'assets/fonts/DejaVuSans-metrics.json' ), true );
+		$this->assertSame( 'DejaVuSans', $font['name'] );
+		$this->assertSame( $metrics['bbox'], $font['bbox'] );
+		$this->assertSame( $metrics['ascent'], $font['ascent'] );
+		$this->assertCount( count( $metrics['chars'] ), $font['chars'] );
+		foreach ( array( 'A', 'ñ', 'É', '€' ) as $char ) {
+			$this->assertSame( $metrics['chars'][ mb_ord( $char ) ][0], $font['chars'][ mb_ord( $char ) ][0] );
+			$this->assertEqualsWithDelta( $metrics['chars'][ mb_ord( $char ) ][1], $font['chars'][ mb_ord( $char ) ][1], 1 );
+		}
+		$restricted = $bytes;
+		$count      = unpack( 'n', substr( $bytes, 4, 2 ) )[1];
+		for ( $index = 0; $index < $count; $index++ ) {
+			if ( 'OS/2' === substr( $bytes, 12 + 16 * $index, 4 ) ) {
+				$offset                    = unpack( 'N', substr( $bytes, 12 + 16 * $index + 8, 4 ) )[1];
+				$restricted[ $offset + 9 ] = "\x02";
+			}
+		}
+		foreach ( array( 'OTTO' . substr( $bytes, 4 ), 'no es una fuente', $restricted ) as $invalid ) {
+			try {
+				TrueTypeFont::parse( $invalid );
+				$this->fail( 'Se aceptó una fuente que no se puede incrustar.' );
+			} catch ( \InvalidArgumentException $exception ) {
+				$this->assertNotSame( '', $exception->getMessage() );
+			}
+		}
+	}
+
+	public function test_custom_font_is_embedded_and_missing_characters_fall_back_to_the_bundled_font(): void {
+		$font = TrueTypeFont::parse( (string) file_get_contents( TBREG_PATH . 'assets/fonts/DejaVuSans.ttf' ) );
+		unset( $font['chars'][ mb_ord( 'Ñ' ) ] );
+		$font['name'] = 'MiFuente';
+		$pdf          = new PdfDocument();
+		$pdf->page();
+		$name = $pdf->add_font( $font );
+		$this->assertSame( 'F2', $name );
+		$pdf->text( 'AÑO', 20, 40, 18, '0 0 0', false, $name );
+		$bytes   = $pdf->bytes();
+		$content = $this->all_content( $bytes );
+		$this->assertSame( array( 'F2', 'F1', 'F2' ), array_map( static fn ( array $match ): string => $match[1], array_slice( preg_match_all( '~BT /(F\d) 18\.00 Tf~', $content, $matches, PREG_SET_ORDER ) ? $matches : array(), 0 ) ) );
+		$this->assertMatchesRegularExpression( '~/BaseFont /[A-Z]{6}\+MiFuente~', $bytes );
+		// Solo se incrustan los glifos usados: mucho menos que la fuente completa.
+		preg_match_all( '~/Length1 (\d+)~', $bytes, $lengths );
+		$this->assertLessThan( 60000, min( array_map( 'intval', $lengths[1] ) ) );
+		$this->assertGreaterThan( 600000, max( array_map( 'intval', $lengths[1] ) ) );
+		$this->assertMatchesRegularExpression( '~/Font << /F1 \d+ 0 R /F2 \d+ 0 R >>~', $bytes );
+		// Una fuente registrada pero sin texto no se incrusta.
+		$unused = new PdfDocument();
+		$unused->page();
+		$unused->add_font( $font );
+		$unused->text( 'Hola', 20, 40 );
+		$this->assertStringNotContainsString( 'MiFuente', $unused->bytes() );
+	}
+
+	public function test_title_appearance_settings_are_validated(): void {
+		$design = PdfDesign::normalize( array( 'title_size' => 24, 'title_color' => '#AABBCC', 'title_bold' => false, 'title_uppercase' => false ) );
+		$this->assertSame( 24, $design['title_size'] );
+		$this->assertSame( '#aabbcc', $design['title_color'] );
+		$this->assertSame( '', PdfDesign::normalize( array() )['title_color'] );
+		$this->assertTrue( PdfDesign::normalize( array() )['title_uppercase'] );
+		foreach ( array( array( 'title_size' => 13 ), array( 'title_size' => '20' ), array( 'title_color' => 'rojo' ), array( 'title_bold' => '1' ), array( 'title_font_id' => -1 ) ) as $invalid ) {
+			try {
+				PdfDesign::normalize( $invalid );
+				$this->fail( 'Se aceptó un ajuste de título inválido: ' . wp_json_encode( $invalid ) );
+			} catch ( \InvalidArgumentException $exception ) {
+				$this->assertNotSame( '', $exception->getMessage() );
+			}
+		}
+		// Tamaño y mayúsculas cambian el texto dibujado en ambos formatos.
+		foreach ( array( 'japanese', 'letter' ) as $format ) {
+			$data                    = tbreg_test_form_data();
+			$data['settings']['pdf'] = array(
+				'template'        => 'enrollment',
+				'page_format'     => $format,
+				'title'           => 'Mi Título',
+				'title_size'      => 28,
+				'title_uppercase' => false,
+			);
+			$content                 = $this->all_content( ( new RegistrationPdf() )->build( Form::fromArray( $data ), array( 'id' => 0, 'created_at' => '2026-10-21 10:00:00', 'status' => 'confirmed' ), array() ) );
+			$this->assertStringContainsString( 'BT /F1 28.00 Tf', $content, $format );
+		}
+	}
+
+	public function test_header_label_prints_the_chosen_option_with_its_mapping_position_and_size(): void {
+		$options = array( array( 'value' => 'ja', 'label' => 'Japonés' ), array( 'value' => 'ko', 'label' => 'Coreano' ), array( 'value' => 'zh', 'label' => 'Mandarín' ) );
+		$data    = tbreg_test_form_data();
+		$data['fields'] = array(
+			array( 'key' => 'f_course', 'type' => 'radio', 'label' => 'Curso', 'options' => $options ),
+			array( 'key' => 'f_days', 'type' => 'checkbox', 'label' => 'Días', 'options' => array( array( 'value' => 'l', 'label' => 'Lunes' ), array( 'value' => 's', 'label' => 'Sábado' ) ) ),
+		);
+		$design = PdfDesign::normalize(
+			array(
+				'template'     => 'enrollment',
+				'header_field' => 'f_course',
+				'header_map'   => "japonés = Japonés 日本語\nzh=Chino 中文\nmal formada",
+			)
+		);
+		$form   = Form::fromArray( $data );
+		$this->assertSame( 'Japonés 日本語', PdfHeaderLabel::resolve( $form, $design, array( 'f_course' => 'ja' ) ) );
+		$this->assertSame( 'Chino 中文', PdfHeaderLabel::resolve( $form, $design, array( 'f_course' => 'zh' ) ) );
+		$this->assertSame( 'Coreano', PdfHeaderLabel::resolve( $form, $design, array( 'f_course' => 'ko' ) ) );
+		$this->assertSame( '', PdfHeaderLabel::resolve( $form, $design, array() ) );
+		$this->assertSame( '', PdfHeaderLabel::resolve( $form, array( 'header_field' => 'f_missing' ) + $design, array( 'f_missing' => 'x' ) ) );
+		$this->assertSame( 'Lunes · Sábado', PdfHeaderLabel::resolve( $form, array( 'header_field' => 'f_days' ) + $design, array( 'f_days' => array( 'l', 's' ) ) ) );
+		foreach ( array( 'japanese', 'letter' ) as $format ) {
+			$build = function ( array $extra, array $values ) use ( $data, $format ): string {
+				$data['settings']['pdf'] = array_merge(
+					array(
+						'template'      => 'enrollment',
+						'page_format'   => $format,
+						'header_field'  => 'f_course',
+						'header_size'   => 32,
+						'header_top'    => 70,
+						'header_margin' => 50,
+					),
+					$extra
+				);
+				return $this->all_content( ( new RegistrationPdf() )->build( Form::fromArray( $data ), array( 'id' => 9, 'created_at' => '2026-10-21 10:00:00', 'status' => 'confirmed' ), $values ) );
+			};
+			$content = $build( array(), array( 'f_course' => 'ko' ) );
+			$this->assertMatchesRegularExpression( '~BT /F\d 32\.00 Tf 1\.000 1\.000 1\.000 rg 0 Tr 1 0 0 1 50\.00 722\.00 Tm~', $content, $format );
+			$this->assertStringNotContainsString( '32.00 Tf', $build( array(), array() ), $format );
+			$right = $build( array( 'header_alignment' => 'right', 'header_color' => '#000000' ), array( 'f_course' => 'ko' ) );
+			$this->assertMatchesRegularExpression( '~BT /F\d 32\.00 Tf 0\.000 0\.000 0\.000 rg 0 Tr 1 0 0 1 (\d+\.\d+) 722\.00 Tm~', $right, $format );
+		}
+		foreach ( array( array( 'header_top' => 401 ), array( 'header_margin' => 201 ), array( 'header_alignment' => 'justify' ), array( 'header_field' => 'f bad' ), array( 'header_size' => 15 ) ) as $invalid ) {
+			try {
+				PdfDesign::normalize( $invalid );
+				$this->fail( 'Se aceptó un ajuste de encabezado inválido: ' . wp_json_encode( $invalid ) );
+			} catch ( \InvalidArgumentException $exception ) {
+				$this->assertNotSame( '', $exception->getMessage() );
+			}
+		}
 	}
 
 	public function test_watermark_must_be_boolean(): void {

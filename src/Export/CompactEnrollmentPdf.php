@@ -114,6 +114,18 @@ final class CompactEnrollmentPdf {
 	 * @var string
 	 */
 	private string $title_alignment = 'left';
+	/**
+	 * Recurso de la fuente del título.
+	 *
+	 * @var string
+	 */
+	private string $title_font = 'F1';
+	/**
+	 * Nombre de la opción elegida en el encabezado.
+	 *
+	 * @var PdfHeaderLabel|null
+	 */
+	private ?PdfHeaderLabel $header_label = null;
 	/** Título de la tarjeta activa.
 	 *
 	 * @var string
@@ -139,6 +151,9 @@ final class CompactEnrollmentPdf {
 		$this->title_alignment = (string) ( $this->design['title_alignment'] ?? 'left' );
 		$this->colors          = $this->resolve_colors();
 		$this->logo            = PdfDesign::logo( $this->design['logo_id'] );
+		$title_font            = PdfDesign::font( (int) ( $this->design['title_font_id'] ?? 0 ) );
+		$this->title_font      = null === $title_font ? 'F1' : $this->pdf->add_font( $title_font );
+		$this->header_label    = new PdfHeaderLabel( $this->pdf, $form, $this->design, $values, $this->title_font );
 		$this->background      = PdfDesign::background( $this->design['page_background'], $this->design['page_background_id'] );
 		$this->letterhead      = PdfDesign::letterhead_bottom( $this->background, self::PAGE_HEIGHT );
 		$this->new_page( true );
@@ -251,7 +266,7 @@ final class CompactEnrollmentPdf {
 		$this->footer();
 		if ( ! $first && 'none' === $this->design['page_background'] ) {
 			$this->pdf->rectangle( 0, 0, self::PAGE_WIDTH, 44, $this->colors['primary'] );
-			$this->aligned_text( mb_strtoupper( (string) $this->design['title'] ), self::LEFT, self::WIDTH, 26, 10, '1 1 1', true, true );
+			$this->aligned_text( $this->title_case( (string) $this->design['title'] ), self::LEFT, self::WIDTH, 26, 10, '' !== $this->design['title_color'] ? PdfDesign::rgb( $this->design['title_color'] ) : '1 1 1', (bool) $this->design['title_bold'], true, null, $this->title_font );
 		}
 		$this->y = max( 52, $this->top_margin );
 		if ( ! $first && 'none' === $this->design['page_background'] ) {
@@ -259,6 +274,9 @@ final class CompactEnrollmentPdf {
 		} elseif ( ! $first && $this->letterhead > 0 ) {
 			// En las páginas siguientes no hay cabecera: el contenido empieza bajo el membrete.
 			$this->y = max( $this->y, $this->letterhead + 10 + ( 'tab' === $this->style['section_header'] ? $this->band_height() / 2 : 0 ) );
+		}
+		if ( ! $first ) {
+			$this->header_label?->draw( self::PAGE_WIDTH, false );
 		}
 	}
 
@@ -290,17 +308,33 @@ final class CompactEnrollmentPdf {
 		if ( '' !== $this->logo ) {
 			$this->pdf->photo( $this->logo, self::LEFT + self::WIDTH - 96, 52, 84, 84 );
 		}
-		if ( 'none' === $this->design['page_background'] ) {
-			$this->pdf->rectangle( 0, 0, self::PAGE_WIDTH, 48, $this->colors['primary'] );
-			$this->aligned_text( mb_strtoupper( $title ), self::LEFT, $available, 22, self::SIZE_TITLE, '1 1 1', true, true );
-			$this->aligned_text( mb_strtoupper( $subtitle ), self::LEFT, $available, 39, $this->num( 'section_title_size' ), '1 1 1', false, true );
-		} else {
-			$title_y = max( 44, $this->top_margin - 48 );
-			$this->aligned_text( mb_strtoupper( $title ), self::LEFT, $available, $title_y, self::SIZE_TITLE, $this->colors['primary'], true, true );
-			$this->aligned_text( mb_strtoupper( $subtitle ), self::LEFT, $available, $title_y + 17, $this->num( 'section_title_size' ), $this->colors['primary'], false, true );
+		$font       = $this->title_font;
+		$size       = $this->design['title_size'] > 0 ? (float) $this->design['title_size'] : self::SIZE_TITLE;
+		$bold       = (bool) $this->design['title_bold'];
+		$sub_size   = $this->num( 'section_title_size' );
+		$band_mode  = 'none' === $this->design['page_background'];
+		$title_rgb  = '' !== $this->design['title_color'] ? PdfDesign::rgb( $this->design['title_color'] ) : ( $band_mode ? '1 1 1' : $this->colors['primary'] );
+		$sub_rgb    = $band_mode ? '1 1 1' : $this->colors['primary'];
+		$title_line = $this->title_case( $title );
+		// Un título que no cabe en una línea se reduce en lugar de cortarse.
+		while ( $size > 10 && $this->pdf->width( $title_line, $size, $font ) > $available ) {
+			$size -= 0.5;
 		}
+		$gap        = max( 17.0, $size * 0.3 + 13 );
+		$date_floor = 78.0;
+		if ( $band_mode ) {
+			$title_y = max( 22.0, 8 + $size * 0.85 );
+			$band    = max( 48.0, $title_y + $gap + 9 );
+			$this->pdf->rectangle( 0, 0, self::PAGE_WIDTH, $band, $this->colors['primary'] );
+			$date_floor = $band + 16;
+		} else {
+			$title_y = max( 30 + $size, $this->top_margin - 31 - $gap );
+		}
+		$this->aligned_text( $title_line, self::LEFT, $available, $title_y, $size, $title_rgb, $bold, true, null, $font );
+		$this->aligned_text( mb_strtoupper( $subtitle ), self::LEFT, $available, $title_y + $gap, $sub_size, $sub_rgb, false, true, null, $font );
+		$date_floor = max( $date_floor, $title_y + $gap + 16 );
 		$date       = 0 === (int) ( $entry['id'] ?? 0 ) ? __( 'DD / MM / AAAA', 'toolsbox-registros' ) : get_date_from_gmt( (string) $entry['created_at'], 'd/m/Y' );
-		$date_y     = 'none' === $this->design['page_background'] ? 64 : max( 78, $this->top_margin - 12 );
+		$date_y     = $band_mode ? max( 64.0, $date_floor ) : max( $date_floor, $this->top_margin - 12 );
 		$date_width = $this->pdf->width( __( 'Fecha', 'toolsbox-registros' ), $text_size ) + 98;
 		$date_x     = 'center' === $this->title_alignment ? self::LEFT + ( $available - $date_width ) / 2 : ( 'right' === $this->title_alignment ? self::LEFT + $available - $date_width : self::LEFT );
 		if ( 'box' === $this->style['date_style'] ) {
@@ -319,6 +353,7 @@ final class CompactEnrollmentPdf {
 			$this->aligned_text( mb_strtoupper( $form_title ), $this->inner_left(), $this->inner_width(), $this->y, $text_size, $this->colors['text'], true, true );
 			$this->y += 15;
 		}
+		$this->header_label?->draw( self::PAGE_WIDTH, true );
 	}
 
 	/**
@@ -400,7 +435,7 @@ final class CompactEnrollmentPdf {
 		$choices = array_filter( $fields, static fn ( Field $field ): bool => array() !== $field->get( 'options' ) );
 		$this->card_start( $title, 40 );
 		$this->render_input_rows( array_values( $inputs ), $values );
-		$this->render_choice_fields( array_values( $choices ), $values );
+		$this->render_choice_fields( array_values( $choices ), $values, array() !== $inputs );
 		$this->card_end();
 	}
 
@@ -534,45 +569,56 @@ final class CompactEnrollmentPdf {
 	/**
 	 * Agrupa los campos de opciones por ancho.
 	 *
-	 * @param array<int,Field>    $fields Campos de opciones.
-	 * @param array<string,mixed> $values Valores guardados.
+	 * @param array<int,Field>    $fields  Campos de opciones.
+	 * @param array<string,mixed> $values  Valores guardados.
+	 * @param bool                $preceded Hay contenido antes en la caja: el primer grupo también se separa.
 	 */
-	private function render_choice_fields( array $fields, array $values ): void {
-		$group = array();
-		$used  = 0.0;
+	private function render_choice_fields( array $fields, array $values, bool $preceded = false ): void {
+		$groups = array();
+		$group  = array();
+		$used   = 0.0;
 		foreach ( $fields as $field ) {
 			$share = $this->share( $field );
 			if ( array() !== $group && ( $share >= 1 || $used + $share > 1.001 ) ) {
-				$this->choice_group( $group, $values );
-				$group = array();
-				$used  = 0.0;
+				$groups[] = $group;
+				$group    = array();
+				$used     = 0.0;
 			}
 			$group[] = array( $field, $share );
 			$used   += $share;
 			if ( $share >= 1 ) {
-				$this->choice_group( $group, $values );
-				$group = array();
-				$used  = 0.0;
+				$groups[] = $group;
+				$group    = array();
+				$used     = 0.0;
 			}
 		}
 		if ( array() !== $group ) {
-			$this->choice_group( $group, $values );
+			$groups[] = $group;
+		}
+		foreach ( $groups as $index => $item ) {
+			$this->choice_group( $item, $values, $index > 0 || $preceded ? $this->num( 'group_spacing' ) : 0.0 );
 		}
 	}
 
 	/**
 	 * Dibuja un grupo de opciones en columnas.
 	 *
-	 * @param array<int,array{0:Field,1:float}> $group  Grupo de campos.
-	 * @param array<string,mixed>               $values Valores guardados.
+	 * @param array<int,array{0:Field,1:float}> $group   Grupo de campos.
+	 * @param array<string,mixed>               $values  Valores guardados.
+	 * @param float                             $spacing Espacio antes del grupo.
 	 */
-	private function choice_group( array $group, array $values ): void {
+	private function choice_group( array $group, array $values, float $spacing = 0.0 ): void {
 		$total  = $this->inner_width();
 		$height = 0.0;
 		foreach ( $group as $item ) {
 			$height = max( $height, $this->choice_height( $item[0], $total * $item[1] - 8 ) );
 		}
-		$this->ensure( $height );
+		$before = $this->y;
+		$this->ensure( $height + $spacing );
+		if ( $this->y >= $before ) {
+			// En una página nueva el grupo empieza arriba, sin el espacio extra.
+			$this->y += $spacing;
+		}
 		$start  = $this->y;
 		$x      = $this->inner_left();
 		$bottom = $start;
@@ -596,7 +642,7 @@ final class CompactEnrollmentPdf {
 		$options = $field->get( 'options' );
 		$columns = $this->option_columns_count( $options, $width );
 		$rows    = (int) ceil( count( $options ) / $columns );
-		return $this->sub_band_height() + self::SUB_BAND_GAP + 7 + max( 0, $rows - 1 ) * $this->num( 'option_row_height' ) + 2 + $this->option_tail();
+		return $this->sub_band_height() + self::SUB_BAND_GAP + $this->num( 'group_title_gap' ) + 7 + max( 0, $rows - 1 ) * $this->num( 'option_row_height' ) + 2 + $this->option_tail();
 	}
 
 	/**
@@ -645,7 +691,7 @@ final class CompactEnrollmentPdf {
 		}
 		$align = 'inherit' === $this->style['group_title_alignment'] ? null : (string) $this->style['group_title_alignment'];
 		$this->aligned_text( $title, $x + 5, $bar_width - 10, $this->y + $this->band_baseline( $band + 1 ), $title_size, $this->colors['group_text'], true, true, $align );
-		$this->y   += $band + self::SUB_BAND_GAP + 7;
+		$this->y   += $band + self::SUB_BAND_GAP + $this->num( 'group_title_gap' ) + 7;
 		$options    = $field->get( 'options' );
 		$selected   = is_array( $values[ $field->key() ] ?? null ) ? array_map( 'strval', $values[ $field->key() ] ) : array( (string) ( $values[ $field->key() ] ?? '' ) );
 		$columns    = $this->option_columns_count( $options, $width );
@@ -1006,10 +1052,11 @@ final class CompactEnrollmentPdf {
 	 * @param string $text  Texto.
 	 * @param float  $width Ancho disponible.
 	 * @param float  $size  Tamaño de fuente.
+	 * @param string $font  Recurso de fuente.
 	 * @return string Línea ajustada.
 	 */
-	private function fit( string $text, float $width, float $size ): string {
-		return $this->pdf->wrap( $text, $width, $size )[0] ?? '';
+	private function fit( string $text, float $width, float $size, string $font = 'F1' ): string {
+		return $this->pdf->wrap( $text, $width, $size, $font )[0] ?? '';
 	}
 
 	/**
@@ -1024,12 +1071,23 @@ final class CompactEnrollmentPdf {
 	 * @param bool        $bold      Negrita.
 	 * @param bool        $title     Usa alineación de títulos.
 	 * @param string|null $alignment Alineación explícita.
+	 * @param string      $font      Recurso de fuente.
 	 */
-	private function aligned_text( string $text, float $x, float $width, float $y, float $size, string $color, bool $bold = false, bool $title = false, ?string $alignment = null ): void {
-		$line       = $this->fit( $text, $width, $size );
+	private function aligned_text( string $text, float $x, float $width, float $y, float $size, string $color, bool $bold = false, bool $title = false, ?string $alignment = null, string $font = 'F1' ): void {
+		$line       = $this->fit( $text, $width, $size, $font );
 		$alignment  = $alignment ?? ( $title ? $this->title_alignment : $this->text_alignment );
-		$text_width = $this->pdf->width( $line, $size );
+		$text_width = $this->pdf->width( $line, $size, $font );
 		$offset     = 'center' === $alignment ? ( $width - $text_width ) / 2 : ( 'right' === $alignment ? $width - $text_width : 0 );
-		$this->pdf->text( $line, $x + max( 0, $offset ), $y, $size, $color, $bold );
+		$this->pdf->text( $line, $x + max( 0, $offset ), $y, $size, $color, $bold, $font );
+	}
+
+	/**
+	 * Aplica las mayúsculas configuradas para el título del documento.
+	 *
+	 * @param string $text Texto.
+	 * @return string
+	 */
+	private function title_case( string $text ): string {
+		return $this->design['title_uppercase'] ? mb_strtoupper( $text ) : $text;
 	}
 }

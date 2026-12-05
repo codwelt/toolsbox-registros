@@ -28,12 +28,12 @@ final class RegistrationPdf {
 		$design = $form->settings()['pdf'];
 		if ( 'enrollment' === $design['template'] ) {
 			return ( new EnrollmentPdf() )->build( $form, $entry, $values ); }
-		$primary  = PdfDesign::rgb( $design['primary_color'] );
+		$primary    = PdfDesign::rgb( $design['primary_color'] );
 		$background = PdfDesign::background( $design['page_background'], $design['page_background_id'] );
-		$pdf      = new PdfDocument();
-		$registry = new FieldTypeRegistry();
-		$page     = 0;
-		$header   = static function ( string $title ) use ( $pdf, $form, $entry, $primary, $background, &$page ): void {
+		$pdf        = new PdfDocument();
+		$registry   = new FieldTypeRegistry();
+		$page       = 0;
+		$header     = static function ( string $title ) use ( $pdf, $form, $entry, $primary, $background, &$page ): void {
 			$pdf->page();
 			++$page;
 			if ( '' !== $background ) {

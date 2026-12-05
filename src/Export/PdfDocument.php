@@ -31,11 +31,17 @@ final class PdfDocument {
 	 */
 	private array $photos = array();
 	/**
-	 * Mapa de carácter a CID.
+	 * Mapa de carácter a CID, por fuente.
 	 *
-	 * @var array<string,int>
+	 * @var array<string,array<string,int>>
 	 */
-	private array $characters = array();
+	private array $characters = array( 'F1' => array() );
+	/**
+	 * Fuentes adicionales (TrueTypeFont::parse()), por nombre de recurso.
+	 *
+	 * @var array<string,array<string,mixed>>
+	 */
+	private array $fonts = array();
 	/**
 	 * Opacidades usadas, con su índice de ExtGState.
 	 *
@@ -83,13 +89,49 @@ final class PdfDocument {
 	 *
 	 * @param string $text Texto.
 	 * @param float  $size Puntos.
+	 * @param string $font Recurso de fuente.
 	 * @return float
 	 */
-	public function width( string $text, float $size ): float {
+	public function width( string $text, float $size, string $font = 'F1' ): float {
 		$width = 0;
 		foreach ( mb_str_split( $text ) as $char ) {
-			$width += $this->metrics['chars'][ mb_ord( $char ) ][1] ?? 600;
+			$use    = $this->font_for( $char, $font );
+			$width += ( 'F1' === $use ? $this->metrics : $this->fonts[ $use ] )['chars'][ mb_ord( $char ) ][1] ?? 600;
 		} return $width * $size / 1000;
+	}
+
+	/**
+	 * Registra una fuente TrueType adicional.
+	 *
+	 * @param array<string,mixed> $font     Resultado de TrueTypeFont::parse().
+	 * @param string              $fallback Fuente para los caracteres que esta no tenga.
+	 * @return string Nombre del recurso para text() y width().
+	 */
+	public function add_font( array $font, string $fallback = 'F1' ): string {
+		$name                      = 'F' . ( count( $this->fonts ) + 2 );
+		$font['fallback']          = isset( $this->fonts[ $fallback ] ) ? $fallback : 'F1';
+		$font['subset']            = true;
+		$this->fonts[ $name ]      = $font;
+		$this->characters[ $name ] = array();
+		return $name;
+	}
+
+	/**
+	 * Primera fuente de la cadena que tiene el carácter; F1 (incluida) al final.
+	 *
+	 * @param string $char Carácter.
+	 * @param string $font Fuente pedida.
+	 * @return string
+	 */
+	private function font_for( string $char, string $font ): string {
+		$code = mb_ord( $char );
+		for ( $hops = 0; 'F1' !== $font && isset( $this->fonts[ $font ] ) && $hops < 8; $hops++ ) {
+			if ( isset( $this->fonts[ $font ]['chars'][ $code ] ) ) {
+				return $font;
+			}
+			$font = (string) $this->fonts[ $font ]['fallback'];
+		}
+		return 'F1';
 	}
 	/**
 	 * Divide líneas por anchura, conservando contenido y saltos explícitos.
@@ -97,15 +139,16 @@ final class PdfDocument {
 	 * @param string $text Texto.
 	 * @param float  $width Ancho en puntos.
 	 * @param float  $size Tamaño de fuente.
+	 * @param string $font Recurso de fuente.
 	 * @return array<string>
 	 */
-	public function wrap( string $text, float $width, float $size = 10 ): array {
+	public function wrap( string $text, float $width, float $size = 10, string $font = 'F1' ): array {
 		$lines = array();
 		foreach ( explode( "\n", str_replace( array( "\r\n", "\r" ), "\n", SpreadsheetText::clean( $text ) ) ) as $paragraph ) {
 			$line       = '';
 			$last_space = -1;
 			foreach ( mb_str_split( $paragraph ) as $char ) {
-				if ( '' !== $line && $this->width( $line . $char, $size ) > $width ) {
+				if ( '' !== $line && $this->width( $line . $char, $size, $font ) > $width ) {
 					if ( $last_space > 0 ) {
 						$lines[] = mb_substr( $line, 0, $last_space );
 						$line    = mb_substr( $line, $last_space + 1 );
@@ -131,21 +174,36 @@ final class PdfDocument {
 	 * @param float  $y Distancia desde arriba.
 	 * @param float  $size Tamaño.
 	 * @param string $color Color interno RGB.
-	 * @param bool   $bold Simula negrita con trazo, pues solo se incluye una fuente.
+	 * @param bool   $bold Simula negrita con trazo.
+	 * @param string $font Recurso de fuente: F1 es la incluida; add_font() da otros.
 	 * @return void
 	 * @throws \RuntimeException Si se supera el espacio de códigos CID del PDF.
 	 */
-	public function text( string $text, float $x, float $y, float $size = 10, string $color = '0.12 0.17 0.23', bool $bold = false ): void {
-		$hex = '';
+	public function text( string $text, float $x, float $y, float $size = 10, string $color = '0.12 0.17 0.23', bool $bold = false, string $font = 'F1' ): void {
+		$font = isset( $this->fonts[ $font ] ) ? $font : 'F1';
+		// Cada carácter usa la primera fuente de la cadena que lo tiene; al final, la incluida.
+		$runs = array();
 		foreach ( mb_str_split( SpreadsheetText::clean( $text ) ) as $char ) {
-			if ( ! isset( $this->characters[ $char ] ) ) {
-				if ( count( $this->characters ) >= 65534 ) {
-					throw new \RuntimeException( 'tbreg_pdf_characters' ); }
-				$this->characters[ $char ] = count( $this->characters ) + 1; }
-			$hex .= sprintf( '%04X', $this->characters[ $char ] );
+			$use = $this->font_for( $char, $font );
+			if ( array() !== $runs && end( $runs )[0] === $use ) {
+				$runs[ count( $runs ) - 1 ][1] .= $char;
+			} else {
+				$runs[] = array( $use, $char );
+			}
 		}
-		$mode                        = $bold ? sprintf( '%s RG 2 Tr %.2F w ', $color, $size * 0.04 ) : '0 Tr ';
-		$this->pages[ $this->page ] .= sprintf( "BT /F1 %.2F Tf %s rg %s1 0 0 1 %.2F %.2F Tm <%s> Tj ET\n", $size, $color, $mode, $x, $this->page_height - $y, $hex );
+		$mode = $bold ? sprintf( '%s RG 2 Tr %.2F w ', $color, $size * 0.04 ) : '0 Tr ';
+		foreach ( $runs as list( $use, $run ) ) {
+			$hex = '';
+			foreach ( mb_str_split( $run ) as $char ) {
+				if ( ! isset( $this->characters[ $use ][ $char ] ) ) {
+					if ( count( $this->characters[ $use ] ) >= 65534 ) {
+						throw new \RuntimeException( 'tbreg_pdf_characters' ); }
+					$this->characters[ $use ][ $char ] = count( $this->characters[ $use ] ) + 1; }
+				$hex .= sprintf( '%04X', $this->characters[ $use ][ $char ] );
+			}
+			$this->pages[ $this->page ] .= sprintf( "BT /%s %.2F Tf %s rg %s1 0 0 1 %.2F %.2F Tm <%s> Tj ET\n", $use, $size, $color, $mode, $x, $this->page_height - $y, $hex );
+			$x                          += $this->width( $run, $size, $use );
+		}
 	}
 	/**
 	 * Dibuja el contorno de un rectángulo.
@@ -408,46 +466,42 @@ final class PdfDocument {
 	 * @return string
 	 */
 	public function bytes(): string {
-		$objects = array(
+		$objects    = array(
 			1 => '<< /Type /Catalog /Pages 2 0 R >>',
 			2 => '',
 		);
-		$add     = static function ( string $body ) use ( &$objects ): int {
+		$add        = static function ( string $body ) use ( &$objects ): int {
 			$id             = count( $objects ) + 1;
 			$objects[ $id ] = $body;
 			return $id;
 		};
-		$stream  = static function ( string $bytes, string $extra = '' ): string {
+		$stream     = static function ( string $bytes, string $extra = '' ): string {
 			return '<< /Length ' . strlen( $bytes ) . ' ' . $extra . ">>\nstream\n" . $bytes . "\nendstream";
 		};
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Fuente redistribuible incluida, ruta fija.
-		$font_bytes = (string) file_get_contents( TBREG_PATH . 'assets/fonts/DejaVuSans.ttf' );
-		$font_file  = $add( $stream( gzcompress( $font_bytes ), '/Filter /FlateDecode /Length1 ' . strlen( $font_bytes ) ) );
-		$descriptor = $add( '<< /Type /FontDescriptor /FontName /DejaVuSans /Flags 32 /FontBBox [' . implode( ' ', $this->metrics['bbox'] ) . '] /ItalicAngle 0 /Ascent ' . $this->metrics['ascent'] . ' /Descent ' . $this->metrics['descent'] . ' /CapHeight 729 /StemV 80 /FontFile2 ' . $font_file . ' 0 R >>' );
-		$glyph_map  = pack( 'n', 0 );
-		$widths     = array();
-		$maps       = array();
-		foreach ( $this->characters as $char => $cid ) {
-			$metric     = $this->metrics['chars'][ mb_ord( (string) $char ) ] ?? array( 0, 600 );
-			$glyph_map .= pack( 'n', $metric[0] );
-			$widths[]   = $metric[1];
-			$maps[]     = sprintf( '<%04X> <%s>', $cid, strtoupper( bin2hex( mb_convert_encoding( (string) $char, 'UTF-16BE', 'UTF-8' ) ) ) );
+		$fonts      = array(
+			'F1' => $this->metrics + array(
+				'name'         => 'DejaVuSans',
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Fuente redistribuible incluida, ruta fija.
+				'bytes'        => (string) file_get_contents( TBREG_PATH . 'assets/fonts/DejaVuSans.ttf' ),
+				'cap_height'   => 729,
+				'italic_angle' => 0,
+				'flags'        => 32,
+			),
+		) + $this->fonts;
+		$fonts_list = '';
+		foreach ( $fonts as $resource => $font ) {
+			if ( 'F1' !== $resource && array() === $this->characters[ $resource ] ) {
+				continue;
+			}
+			$fonts_list .= ' /' . $resource . ' ' . $this->embed_font( $font, $this->characters[ $resource ], $add, $stream ) . ' 0 R';
 		}
-		$glyph_object = $add( $stream( $glyph_map ) );
-		$cmap         = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /ToolsBoxUnicode def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n";
-		foreach ( array_chunk( $maps, 100 ) as $chunk ) {
-			$cmap .= count( $chunk ) . " beginbfchar\n" . implode( "\n", $chunk ) . "\nendbfchar\n"; }
-		$cmap       .= "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend";
-		$cmap_object = $add( $stream( $cmap ) );
-		$descendant  = $add( '<< /Type /Font /Subtype /CIDFontType2 /BaseFont /DejaVuSans /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ' . $descriptor . ' 0 R /DW 600 /W [1 [' . implode( ' ', $widths ) . ']] /CIDToGIDMap ' . $glyph_object . ' 0 R >>' );
-		$font        = $add( '<< /Type /Font /Subtype /Type0 /BaseFont /DejaVuSans /Encoding /Identity-H /DescendantFonts [' . $descendant . ' 0 R] /ToUnicode ' . $cmap_object . ' 0 R >>' );
-		$kids        = array();
-		$states      = '';
+		$kids   = array();
+		$states = '';
 		foreach ( $this->alphas as $alpha => $number ) {
 			$states .= ' /GS' . $number . ' << /Type /ExtGState /ca ' . $alpha . ' /CA ' . $alpha . ' >>'; }
 		$embedded = array();
 		foreach ( $this->pages as $index => $content ) {
-			$resources = '/Font << /F1 ' . $font . ' 0 R >>' . ( '' !== $states ? ' /ExtGState <<' . $states . ' >>' : '' );
+			$resources = '/Font <<' . $fonts_list . ' >>' . ( '' !== $states ? ' /ExtGState <<' . $states . ' >>' : '' );
 			if ( isset( $this->photos[ $index ] ) ) {
 				$images = '';
 				foreach ( $this->photos[ $index ] as $number => $jpeg ) {
@@ -476,5 +530,47 @@ final class PdfDocument {
 		foreach ( array_slice( $offsets, 1 ) as $offset ) {
 			$pdf .= sprintf( "%010d 00000 n \n", $offset ); }
 		return $pdf . 'trailer << /Size ' . $count . " /Root 1 0 R >>\nstartxref\n" . $xref . "\n%%EOF\n";
+	}
+
+	/**
+	 * Incrusta una fuente TrueType completa como CIDFontType2 con su mapa ToUnicode.
+	 *
+	 * @param array<string,mixed> $font       Métricas, nombre y bytes de la fuente.
+	 * @param array<string,int>   $characters Carácter → CID usados con esta fuente.
+	 * @param callable            $add        Agrega un objeto y devuelve su número.
+	 * @param callable            $stream     Construye un stream.
+	 * @return int Objeto de la fuente Type0.
+	 */
+	private function embed_font( array $font, array $characters, callable $add, callable $stream ): int {
+		$name  = (string) $font['name'];
+		$bytes = (string) $font['bytes'];
+		if ( ! empty( $font['subset'] ) ) {
+			$glyphs = array();
+			foreach ( array_keys( $characters ) as $char ) {
+				$glyphs[] = (int) ( $font['chars'][ mb_ord( (string) $char ) ][0] ?? 0 );
+			}
+			$bytes = TrueTypeFont::subset( $bytes, $glyphs );
+			// Prefijo de subconjunto exigido por el estándar PDF: seis mayúsculas.
+			$name = substr( strtoupper( preg_replace( '/[^a-z]/', '', md5( $name . implode( ',', $glyphs ) ) ) . 'TBREGX' ), 0, 6 ) . '+' . $name;
+		}
+		$font_file  = $add( $stream( gzcompress( $bytes ), '/Filter /FlateDecode /Length1 ' . strlen( $bytes ) ) );
+		$descriptor = $add( sprintf( '<< /Type /FontDescriptor /FontName /%s /Flags %d /FontBBox [%s] /ItalicAngle %s /Ascent %d /Descent %d /CapHeight %d /StemV 80 /FontFile2 %d 0 R >>', $name, (int) $font['flags'], implode( ' ', array_map( 'intval', $font['bbox'] ) ), (string) (float) $font['italic_angle'], (int) $font['ascent'], (int) $font['descent'], (int) $font['cap_height'], $font_file ) );
+		$glyph_map  = pack( 'n', 0 );
+		$widths     = array();
+		$maps       = array();
+		foreach ( $characters as $char => $cid ) {
+			$metric     = $font['chars'][ mb_ord( (string) $char ) ] ?? array( 0, 600 );
+			$glyph_map .= pack( 'n', $metric[0] );
+			$widths[]   = $metric[1];
+			$maps[]     = sprintf( '<%04X> <%s>', $cid, strtoupper( bin2hex( mb_convert_encoding( (string) $char, 'UTF-16BE', 'UTF-8' ) ) ) );
+		}
+		$glyph_object = $add( $stream( $glyph_map ) );
+		$cmap         = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /ToolsBoxUnicode def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n";
+		foreach ( array_chunk( $maps, 100 ) as $chunk ) {
+			$cmap .= count( $chunk ) . " beginbfchar\n" . implode( "\n", $chunk ) . "\nendbfchar\n"; }
+		$cmap       .= "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend";
+		$cmap_object = $add( $stream( $cmap ) );
+		$descendant  = $add( '<< /Type /Font /Subtype /CIDFontType2 /BaseFont /' . $name . ' /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ' . $descriptor . ' 0 R /DW 600 /W [1 [' . implode( ' ', $widths ) . ']] /CIDToGIDMap ' . $glyph_object . ' 0 R >>' );
+		return $add( '<< /Type /Font /Subtype /Type0 /BaseFont /' . $name . ' /Encoding /Identity-H /DescendantFonts [' . $descendant . ' 0 R] /ToUnicode ' . $cmap_object . ' 0 R >>' );
 	}
 }
