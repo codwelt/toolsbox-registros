@@ -58,6 +58,12 @@ final class CompactEnrollmentPdf {
 	 * @var string
 	 */
 	private string $background = '';
+	/**
+	 * Borde inferior del membrete del fondo, en puntos.
+	 *
+	 * @var float
+	 */
+	private float $letterhead = 0.0;
 	/** Cursor vertical.
 	 *
 	 * @var float
@@ -134,10 +140,12 @@ final class CompactEnrollmentPdf {
 		$this->colors          = $this->resolve_colors();
 		$this->logo            = PdfDesign::logo( $this->design['logo_id'] );
 		$this->background      = PdfDesign::background( $this->design['page_background'], $this->design['page_background_id'] );
+		$this->letterhead      = PdfDesign::letterhead_bottom( $this->background, self::PAGE_HEIGHT );
 		$this->new_page( true );
 		$this->header( $form, $entry );
 		$this->render_fields( $form, $values );
-		$this->render_information();
+		$this->render_information( $form );
+		$this->render_office();
 		$this->render_consent( $form, $values );
 		$this->render_signatures();
 		$this->close_card();
@@ -248,6 +256,9 @@ final class CompactEnrollmentPdf {
 		$this->y = max( 52, $this->top_margin );
 		if ( ! $first && 'none' === $this->design['page_background'] ) {
 			$this->y = max( 36, $this->top_margin - 48 );
+		} elseif ( ! $first && $this->letterhead > 0 ) {
+			// En las páginas siguientes no hay cabecera: el contenido empieza bajo el membrete.
+			$this->y = max( $this->y, $this->letterhead + 10 + ( 'tab' === $this->style['section_header'] ? $this->band_height() / 2 : 0 ) );
 		}
 	}
 
@@ -362,8 +373,9 @@ final class CompactEnrollmentPdf {
 				continue;
 			}
 			if ( 'heading' === $field->get( 'type' ) ) {
-				if ( '' !== $title ) {
-					$this->render_heading_group( $title, $current, $values );
+				// Los campos anteriores al primer encabezado también se imprimen, en una caja propia.
+				if ( '' !== $title || array() !== $current ) {
+					$this->render_heading_group( '' !== $title ? $title : __( 'Datos de la inscripción', 'toolsbox-registros' ), $current, $values );
 				}
 				$title   = (string) $field->get( 'label' );
 				$current = array();
@@ -702,29 +714,89 @@ final class CompactEnrollmentPdf {
 		}
 	}
 
-	/** Renderiza los textos logísticos y las condiciones configuradas. */
-	private function render_information(): void {
+	/**
+	 * Renderiza la información para la matrícula, la introducción y las condiciones.
+	 *
+	 * Los textos de «Información para la matrícula» se guardan en los ajustes del
+	 * formulario; la introducción y las condiciones, en el diseño del PDF. En las
+	 * condiciones, «## Título» abre una caja nueva.
+	 *
+	 * @param Form $form Formulario.
+	 */
+	private function render_information( Form $form ): void {
+		$settings = $form->settings();
 		$sections = array(
-			__( 'Aspectos logísticos del aprendizaje', 'toolsbox-registros' ) => (string) ( $this->design['learning_logistics_html'] ?? $this->design['intro'] ),
-			__( 'Condiciones de la matrícula', 'toolsbox-registros' ) => (string) ( $this->design['enrollment_conditions_html'] ?? $this->design['terms'] ),
+			array( __( 'Aspectos logísticos del aprendizaje', 'toolsbox-registros' ), PdfRichText::lines( (string) ( $settings['learning_logistics_html'] ?? '' ) ) ),
+			array( __( 'Condiciones de la matrícula', 'toolsbox-registros' ), PdfRichText::lines( (string) ( $settings['enrollment_conditions_html'] ?? '' ) ) ),
+			array( __( 'Información', 'toolsbox-registros' ), PdfRichText::lines( (string) ( $this->design['intro'] ?? '' ) ) ),
 		);
-		$size     = $this->num( 'text_size' );
-		$leading  = $size + 2.5;
-		foreach ( $sections as $title => $html ) {
-			$lines = $this->plain_lines( $html );
-			if ( array() === $lines ) {
+		$title    = __( 'Condiciones', 'toolsbox-registros' );
+		$lines    = array();
+		foreach ( explode( "\n", str_replace( "\r", '', (string) ( $this->design['terms'] ?? '' ) ) ) as $line ) {
+			if ( str_starts_with( ltrim( $line ), '## ' ) ) {
+				$sections[] = array( $title, PdfRichText::lines( implode( "\n", $lines ) ) );
+				$title      = trim( substr( ltrim( $line ), 3 ) );
+				$lines      = array();
 				continue;
 			}
-			$this->card_start( $title, 24 );
-			foreach ( $lines as $line ) {
-				foreach ( $this->pdf->wrap( $line, $this->inner_width(), $size ) as $wrapped ) {
-					$this->ensure( $leading );
-					$this->aligned_text( $wrapped, $this->inner_left(), $this->inner_width(), $this->y, $size, $this->colors['text'] );
-					$this->y += $leading;
-				}
-			}
-			$this->card_end();
+			$lines[] = $line;
 		}
+		$sections[] = array( $title, PdfRichText::lines( implode( "\n", $lines ) ) );
+		$printed    = array();
+		foreach ( $sections as list( $heading, $content ) ) {
+			// Un mismo texto copiado en varios ajustes se imprime una sola vez.
+			$signature = PdfRichText::signature( $content );
+			if ( array() !== $content && ! isset( $printed[ $signature ] ) ) {
+				$printed[ $signature ] = true;
+				$this->render_text_card( $heading, $content );
+			}
+		}
+	}
+
+	/**
+	 * Caja de texto con párrafos, negritas y viñetas.
+	 *
+	 * @param string                                                $title Título de la caja.
+	 * @param array<int,array{text:string,bold:bool,bullet:string}> $lines Líneas con formato.
+	 */
+	private function render_text_card( string $title, array $lines ): void {
+		$size    = $this->num( 'text_size' );
+		$leading = $size + 2.5;
+		$indent  = $size * 1.6;
+		$this->card_start( $title, 24 );
+		foreach ( $lines as $index => $line ) {
+			if ( $line['bold'] && $index > 0 && '' === $line['bullet'] ) {
+				$this->y += 3;
+			}
+			$offset = '' !== $line['bullet'] ? $indent : 0.0;
+			foreach ( $this->pdf->wrap( $line['text'], $this->inner_width() - $offset, $size ) as $number => $wrapped ) {
+				$this->ensure( $leading );
+				if ( 0 === $number && '' !== trim( $line['bullet'] ) ) {
+					$this->pdf->text( $line['bullet'], $this->inner_left() + 2, $this->y, $size, $this->colors['text'] );
+				}
+				$this->aligned_text( $wrapped, $this->inner_left() + $offset, $this->inner_width() - $offset, $this->y, $size, $this->colors['text'], $line['bold'] );
+				$this->y += $leading;
+			}
+		}
+		$this->card_end();
+	}
+
+	/** Renderiza las líneas para diligenciar por la institución. */
+	private function render_office(): void {
+		$labels = array_values( array_filter( array_map( 'trim', explode( "\n", str_replace( "\r", '', (string) ( $this->design['office_fields'] ?? '' ) ) ) ) ) );
+		if ( array() === $labels ) {
+			return;
+		}
+		$size  = $this->num( 'label_size' );
+		$label = min( $this->inner_width() * 0.45, max( array_map( fn ( string $text ): float => $this->pdf->width( $text, $size ), $labels ) ) + 8 );
+		$this->card_start( __( 'Espacio de uso exclusivo de la institución', 'toolsbox-registros' ), 24 );
+		foreach ( $labels as $text ) {
+			$this->ensure( 20 );
+			$this->aligned_text( $this->fit( $text, $label - 6, $size ), $this->inner_left(), $label, $this->y + 4, $size, $this->colors['label'] );
+			$this->pdf->rectangle( $this->inner_left() + $label, $this->y + 6, $this->inner_width() - $label, $this->num( 'input_line_width' ), $this->colors['line'] );
+			$this->y += 20;
+		}
+		$this->card_end();
 	}
 
 	/**
@@ -883,8 +955,20 @@ final class CompactEnrollmentPdf {
 		if ( $this->y + $height <= self::PAGE_HEIGHT - $this->bottom_margin ) {
 			return;
 		}
+		$title = $this->card_top >= 0 ? $this->card_title : '';
 		$this->close_card();
 		$this->new_page();
+		if ( '' === $title ) {
+			return;
+		}
+		// La tarjeta que no cupo continúa con su borde y su título en la página nueva.
+		$suffix           = __( ' (continuación)', 'toolsbox-registros' );
+		$title            = str_ends_with( $title, $suffix ) ? $title : $title . $suffix;
+		$this->card_top   = $this->y;
+		$this->card_title = $title;
+		$this->card_mark  = $this->pdf->mark();
+		$this->section_title( $this->card_top, $title );
+		$this->y += $this->header_height() + $this->num( 'card_padding_y' ) + $this->num( 'label_size' );
 	}
 
 	/**

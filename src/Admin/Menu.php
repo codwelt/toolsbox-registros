@@ -88,6 +88,7 @@ final class Menu {
 		add_filter( 'submenu_file', array( $this, 'entry_detail_submenu' ), 10, 2 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'assets' ) );
 		add_action( 'admin_post_tbreg_save_form', array( $this->editor, 'handle_save' ) );
+		add_action( 'wp_ajax_tbreg_save_form', array( $this->editor, 'handle_save_ajax' ) );
 		add_action( 'admin_post_tbreg_preview_form', array( new FormPreviewPage( $this->forms ), 'handle' ) );
 		add_action( 'admin_post_tbreg_form_action', array( $this, 'handle_action' ) );
 		add_action( 'admin_post_tbreg_entries_action', array( $this->entries_page, 'handle_action' ) );
@@ -228,23 +229,41 @@ final class Menu {
 		self::require_access( 'tbreg_manage_forms' );
 		$table = new FormsListTable( $this->forms );
 		$table->prepare_items();
+		$summary = $table->summary();
+		$active  = array_diff_key( $summary, array( 'trash' => true ) );
+		$stats   = array(
+			array( 'clipboard', __( 'Formularios', 'toolsbox-registros' ), array_sum( array_column( $active, 'forms' ) ), '' ),
+			array( 'visibility', __( 'Publicados', 'toolsbox-registros' ), $summary['published']['forms'] ?? 0, 'published' ),
+			array( 'edit-page', __( 'Borradores', 'toolsbox-registros' ), $summary['draft']['forms'] ?? 0, 'draft' ),
+			array( 'groups', __( 'Inscritos', 'toolsbox-registros' ), array_sum( array_column( $active, 'entries' ) ), 'entries' ),
+		);
 		?>
-		<div class="wrap tbreg-admin"><h1 class="wp-heading-inline"><?php esc_html_e( 'Formularios', 'toolsbox-registros' ); ?></h1>
-		<a class="page-title-action" href="<?php echo esc_url( admin_url( 'admin.php?page=toolsbox-registros-edit' ) ); ?>"><?php esc_html_e( 'Crear formulario', 'toolsbox-registros' ); ?></a><hr class="wp-header-end">
+		<div class="wrap tbreg-admin tbreg-forms-page">
+		<div class="tbreg-page-header">
+			<div>
+				<h1 class="wp-heading-inline"><?php esc_html_e( 'Formularios', 'toolsbox-registros' ); ?></h1>
+				<p class="tbreg-page-intro"><?php esc_html_e( 'Crea, publica y gestiona los formularios de inscripción de tus cursos y eventos.', 'toolsbox-registros' ); ?></p>
+			</div>
+			<a class="button button-primary tbreg-create-form" href="<?php echo esc_url( admin_url( 'admin.php?page=toolsbox-registros-edit' ) ); ?>"><span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span> <?php esc_html_e( 'Crear formulario', 'toolsbox-registros' ); ?></a>
+		</div>
+		<hr class="wp-header-end">
 		<?php Notices::render(); ?>
-		<form method="get"><input type="hidden" name="page" value="toolsbox-registros">
-		<label for="tbreg-status"><?php esc_html_e( 'Estado', 'toolsbox-registros' ); ?></label>
-		<select id="tbreg-status" name="status"><option value=""><?php esc_html_e( 'Todos (sin papelera)', 'toolsbox-registros' ); ?></option>
+		<ul class="tbreg-stats">
+		<?php foreach ( $stats as list( $icon, $label, $count, $kind ) ) : ?>
+			<li class="tbreg-stat" data-kind="<?php echo esc_attr( $kind ); ?>"><span class="tbreg-stat-icon dashicons dashicons-<?php echo esc_attr( $icon ); ?>" aria-hidden="true"></span><span class="tbreg-stat-value"><?php echo esc_html( number_format_i18n( (int) $count ) ); ?></span><span class="tbreg-stat-label"><?php echo esc_html( $label ); ?></span></li>
+		<?php endforeach; ?>
+		</ul>
+		<form method="get" class="tbreg-forms-list"><input type="hidden" name="page" value="toolsbox-registros">
 		<?php
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Filtro de lectura.
 		$status = isset( $_GET['status'] ) && is_string( $_GET['status'] ) ? sanitize_key( $_GET['status'] ) : '';
-		foreach ( FormsListTable::form_statuses() as $key => $label ) {
-			echo '<option value="' . esc_attr( $key ) . '" ' . selected( $status, $key, false ) . '>' . esc_html( $label ) . '</option>';
+		if ( isset( FormsListTable::form_statuses()[ $status ] ) ) {
+			echo '<input type="hidden" name="status" value="' . esc_attr( $status ) . '">';
 		}
-		?>
-		</select><?php submit_button( __( 'Filtrar', 'toolsbox-registros' ), 'secondary', '', false ); ?>
-		<?php
+		echo '<div class="tbreg-list-toolbar">';
+		$table->views();
 		$table->search_box( __( 'Buscar formularios', 'toolsbox-registros' ), 'tbreg-search' );
+		echo '</div>';
 		$table->display();
 		?>
 		</form><p id="tbreg-copy-status" role="status" aria-live="polite"></p></div>
@@ -312,6 +331,7 @@ final class Menu {
 				'templates' => $editing ? Templates::all() : array(),
 				'fields'    => $context['data']['fields'] ?? array(),
 				'used'      => $context['used'] ?? array(),
+				'ajaxUrl'   => admin_url( 'admin-ajax.php' ),
 				'labels'    => $this->labels(),
 			)
 		);
@@ -324,131 +344,188 @@ final class Menu {
 	 */
 	private function labels(): array {
 		return array(
-			'logoTitle'       => __( 'Logo del PDF', 'toolsbox-registros' ),
-			'logoButton'      => __( 'Usar como logo', 'toolsbox-registros' ),
-			'backgroundTitle' => __( 'Membrete del PDF', 'toolsbox-registros' ),
+			'logoTitle'        => __( 'Logo del PDF', 'toolsbox-registros' ),
+			'logoButton'       => __( 'Usar como logo', 'toolsbox-registros' ),
+			'backgroundTitle'  => __( 'Membrete del PDF', 'toolsbox-registros' ),
 			'backgroundButton' => __( 'Usar como membrete', 'toolsbox-registros' ),
-			'mergeGeneral'    => __( 'Datos de la inscripción', 'toolsbox-registros' ),
-			'mergeFields'     => __( 'Campos del formulario', 'toolsbox-registros' ),
-			'mergeEvent'      => __( 'Nombre del evento', 'toolsbox-registros' ),
-			'mergeEntry'      => __( 'Número de inscripción', 'toolsbox-registros' ),
-			'mergeAll'        => __( 'Todos los datos', 'toolsbox-registros' ),
+			'mergeGeneral'     => __( 'Datos de la inscripción', 'toolsbox-registros' ),
+			'mergeFields'      => __( 'Campos del formulario', 'toolsbox-registros' ),
+			'mergeEvent'       => __( 'Nombre del evento', 'toolsbox-registros' ),
+			'mergeEntry'       => __( 'Número de inscripción', 'toolsbox-registros' ),
+			'mergeAll'         => __( 'Todos los datos', 'toolsbox-registros' ),
 			/* translators: %s: Nombre del dato insertado. */
-			'mergeInserted'   => __( 'Dato insertado: %s.', 'toolsbox-registros' ),
-			'general'         => __( 'General', 'toolsbox-registros' ),
-			'validation'      => __( 'Validación', 'toolsbox-registros' ),
-			'advanced'        => __( 'Avanzado', 'toolsbox-registros' ),
-			'copyKey'         => __( 'Copiar identificador', 'toolsbox-registros' ),
-			'keyCopied'       => __( 'Identificador copiado.', 'toolsbox-registros' ),
-			'keyManual'       => __( 'Selecciona el identificador y cópialo con el teclado.', 'toolsbox-registros' ),
-			'editValue'       => __( 'Editar valor guardado', 'toolsbox-registros' ),
-			'parentField'     => __( 'Las opciones de este campo dependen de', 'toolsbox-registros' ),
-			'parentHelp'      => __( 'Elige un campo para editar sus condiciones. Desactiva Siempre para elegir opciones; las condiciones de otros campos se conservan. Cada condición necesita al menos una opción.', 'toolsbox-registros' ),
-			'noOtherRules'    => __( 'Ninguna', 'toolsbox-registros' ),
-			'alwaysHelp'      => __( 'Desactiva Siempre para elegir opciones de este campo.', 'toolsbox-registros' ),
+			'mergeInserted'    => __( 'Dato insertado: %s.', 'toolsbox-registros' ),
+			'general'          => __( 'General', 'toolsbox-registros' ),
+			'validation'       => __( 'Validación', 'toolsbox-registros' ),
+			'advanced'         => __( 'Avanzado', 'toolsbox-registros' ),
+			'copyKey'          => __( 'Copiar identificador', 'toolsbox-registros' ),
+			'keyCopied'        => __( 'Identificador copiado.', 'toolsbox-registros' ),
+			'keyManual'        => __( 'Selecciona el identificador y cópialo con el teclado.', 'toolsbox-registros' ),
+			'editValue'        => __( 'Editar valor guardado', 'toolsbox-registros' ),
+			'parentField'      => __( 'Las opciones de este campo dependen de', 'toolsbox-registros' ),
+			'parentHelp'       => __( 'Elige un campo para editar sus condiciones. Desactiva Siempre para elegir opciones; las condiciones de otros campos se conservan. Cada condición necesita al menos una opción.', 'toolsbox-registros' ),
+			'noOtherRules'     => __( 'Ninguna', 'toolsbox-registros' ),
+			'alwaysHelp'       => __( 'Desactiva Siempre para elegir opciones de este campo.', 'toolsbox-registros' ),
 			/* translators: %s: Dirección de redirección que se eliminará al guardar. */
-			'redirectRemoval' => __( 'Si guardas con «Mostrar mensaje», se quitará la redirección a %s.', 'toolsbox-registros' ),
-			'always'          => __( 'Siempre', 'toolsbox-registros' ),
-			'matrix'          => __( 'Ver como matriz', 'toolsbox-registros' ),
-			'optionTable'     => __( 'Ver como tabla', 'toolsbox-registros' ),
-			'bulkPaste'       => __( 'Pegar varias…', 'toolsbox-registros' ),
-			'bulkHelp'        => __( 'Una opción por línea: Etiqueta o Etiqueta | valor. Se agregan al final, sin condiciones.', 'toolsbox-registros' ),
-			'bulkApply'       => __( 'Agregar opciones pegadas', 'toolsbox-registros' ),
-			'bulkInvalid'     => __( 'Revisa las líneas: cada etiqueta y valor debe tener texto y los valores no pueden repetirse. Máximo 500 opciones.', 'toolsbox-registros' ),
-			'bulkAdded'       => __( 'Opciones agregadas.', 'toolsbox-registros' ),
-			'cancel'          => __( 'Cancelar', 'toolsbox-registros' ),
-			'otherConditions' => __( 'Otras condiciones', 'toolsbox-registros' ),
-			'otherCondition'  => __( '+ Otra condición', 'toolsbox-registros' ),
-			'and'             => __( ' y ', 'toolsbox-registros' ),
-			'or'              => __( ' o ', 'toolsbox-registros' ),
-			'label'           => __( 'Etiqueta', 'toolsbox-registros' ),
-			'type'            => __( 'Tipo', 'toolsbox-registros' ),
-			'placeholder'     => __( 'Placeholder', 'toolsbox-registros' ),
-			'help'            => __( 'Ayuda', 'toolsbox-registros' ),
-			'required'        => __( 'Obligatorio', 'toolsbox-registros' ),
-			'width'           => __( 'Ancho', 'toolsbox-registros' ),
-			'full'            => __( 'Completo', 'toolsbox-registros' ),
-			'half'            => __( 'Mitad', 'toolsbox-registros' ),
-			'third'           => __( 'Tercio', 'toolsbox-registros' ),
-			'role'            => __( 'Rol principal', 'toolsbox-registros' ),
-			'none'            => __( 'Ninguno', 'toolsbox-registros' ),
-			'email'           => __( 'Correo', 'toolsbox-registros' ),
-			'document'        => __( 'Documento', 'toolsbox-registros' ),
-			'name'            => __( 'Nombre', 'toolsbox-registros' ),
-			'up'              => __( 'Subir', 'toolsbox-registros' ),
-			'down'            => __( 'Bajar', 'toolsbox-registros' ),
-			'remove'          => __( 'Eliminar', 'toolsbox-registros' ),
-			'drag'            => __( 'Arrastrar para ordenar', 'toolsbox-registros' ),
-			'options'         => __( 'Opciones', 'toolsbox-registros' ),
-			'value'           => __( 'Valor guardado', 'toolsbox-registros' ),
-			'condition'       => __( 'Disponible cuando', 'toolsbox-registros' ),
-			'conditionValues' => __( 'Opciones permitidas', 'toolsbox-registros' ),
-			'addCondition'    => __( 'Agregar condición', 'toolsbox-registros' ),
-			'conditionsHelp'  => __( 'Todas las condiciones deben cumplirse. Marca una o más opciones del campo del que depende.', 'toolsbox-registros' ),
-			'addOption'       => __( 'Agregar opción', 'toolsbox-registros' ),
-			'default'         => __( 'Valor predeterminado', 'toolsbox-registros' ),
-			'multipleDefault' => __( 'Valores predeterminados separados por coma', 'toolsbox-registros' ),
-			'min'             => __( 'Mínimo', 'toolsbox-registros' ),
-			'max'             => __( 'Máximo', 'toolsbox-registros' ),
-			'minlength'       => __( 'Longitud mínima', 'toolsbox-registros' ),
-			'maxlength'       => __( 'Longitud máxima', 'toolsbox-registros' ),
-			'pattern'         => __( 'Patrón de validación (expresión regular)', 'toolsbox-registros' ),
-			'css_class'       => __( 'Clases CSS', 'toolsbox-registros' ),
-			'archiveWarning'  => __( 'Este campo tiene inscripciones. Se ocultará, pero sus valores se conservarán. ¿Continuar?', 'toolsbox-registros' ),
-			'lockedType'      => __( 'El tipo no puede cambiar porque el campo tiene datos.', 'toolsbox-registros' ),
-			'optionWarning'   => __( 'Cambiar un valor guardado no modifica las inscripciones anteriores. Conserva los valores para mantener su correspondencia.', 'toolsbox-registros' ),
-			'templateWarning' => __( 'La plantilla reemplazará los campos activos. Los campos con datos se archivarán. ¿Continuar?', 'toolsbox-registros' ),
-			'invalid'         => __( 'Revisa las etiquetas, claves, roles y opciones: no pueden estar vacíos ni repetir valores. Comprueba también los valores predeterminados y los límites.', 'toolsbox-registros' ),
+			'redirectRemoval'  => __( 'Si guardas con «Mostrar mensaje», se quitará la redirección a %s.', 'toolsbox-registros' ),
+			'always'           => __( 'Siempre', 'toolsbox-registros' ),
+			'matrix'           => __( 'Ver como matriz', 'toolsbox-registros' ),
+			'optionTable'      => __( 'Ver como tabla', 'toolsbox-registros' ),
+			'bulkPaste'        => __( 'Pegar varias…', 'toolsbox-registros' ),
+			'bulkHelp'         => __( 'Una opción por línea: Etiqueta o Etiqueta | valor. Se agregan al final, sin condiciones.', 'toolsbox-registros' ),
+			'bulkApply'        => __( 'Agregar opciones pegadas', 'toolsbox-registros' ),
+			'bulkInvalid'      => __( 'Revisa las líneas: cada etiqueta y valor debe tener texto y los valores no pueden repetirse. Máximo 500 opciones.', 'toolsbox-registros' ),
+			'bulkAdded'        => __( 'Opciones agregadas.', 'toolsbox-registros' ),
+			'cancel'           => __( 'Cancelar', 'toolsbox-registros' ),
+			'otherConditions'  => __( 'Otras condiciones', 'toolsbox-registros' ),
+			'otherCondition'   => __( '+ Otra condición', 'toolsbox-registros' ),
+			'and'              => __( ' y ', 'toolsbox-registros' ),
+			'or'               => __( ' o ', 'toolsbox-registros' ),
+			'label'            => __( 'Etiqueta', 'toolsbox-registros' ),
+			'type'             => __( 'Tipo', 'toolsbox-registros' ),
+			'placeholder'      => __( 'Placeholder', 'toolsbox-registros' ),
+			'help'             => __( 'Ayuda', 'toolsbox-registros' ),
+			'required'         => __( 'Obligatorio', 'toolsbox-registros' ),
+			'width'            => __( 'Ancho', 'toolsbox-registros' ),
+			'full'             => __( 'Ancho completo', 'toolsbox-registros' ),
+			'half'             => __( 'Medio ancho', 'toolsbox-registros' ),
+			'third'            => __( 'Un tercio', 'toolsbox-registros' ),
+			'role'             => __( 'Rol principal', 'toolsbox-registros' ),
+			'none'             => __( 'Ninguno', 'toolsbox-registros' ),
+			'email'            => __( 'Correo', 'toolsbox-registros' ),
+			'document'         => __( 'Documento', 'toolsbox-registros' ),
+			'name'             => __( 'Nombre', 'toolsbox-registros' ),
+			'up'               => __( 'Subir', 'toolsbox-registros' ),
+			'down'             => __( 'Bajar', 'toolsbox-registros' ),
+			'remove'           => __( 'Eliminar', 'toolsbox-registros' ),
+			'drag'             => __( 'Arrastrar para ordenar', 'toolsbox-registros' ),
+			'options'          => __( 'Opciones', 'toolsbox-registros' ),
+			'value'            => __( 'Valor guardado', 'toolsbox-registros' ),
+			'condition'        => __( 'Disponible cuando', 'toolsbox-registros' ),
+			'conditionValues'  => __( 'Opciones permitidas', 'toolsbox-registros' ),
+			'addCondition'     => __( 'Agregar condición', 'toolsbox-registros' ),
+			'conditionsHelp'   => __( 'Todas las condiciones deben cumplirse. Marca una o más opciones del campo del que depende.', 'toolsbox-registros' ),
+			'addOption'        => __( 'Agregar opción', 'toolsbox-registros' ),
+			'default'          => __( 'Valor predeterminado', 'toolsbox-registros' ),
+			'multipleDefault'  => __( 'Valores predeterminados separados por coma', 'toolsbox-registros' ),
+			'min'              => __( 'Mínimo', 'toolsbox-registros' ),
+			'max'              => __( 'Máximo', 'toolsbox-registros' ),
+			'minlength'        => __( 'Longitud mínima', 'toolsbox-registros' ),
+			'maxlength'        => __( 'Longitud máxima', 'toolsbox-registros' ),
+			'pattern'          => __( 'Patrón de validación (expresión regular)', 'toolsbox-registros' ),
+			'css_class'        => __( 'Clases CSS', 'toolsbox-registros' ),
+			'archiveWarning'   => __( 'Este campo tiene inscripciones. Se ocultará, pero sus valores se conservarán. ¿Continuar?', 'toolsbox-registros' ),
+			'lockedType'       => __( 'El tipo no puede cambiar porque el campo tiene datos.', 'toolsbox-registros' ),
+			'optionWarning'    => __( 'Cambiar un valor guardado no modifica las inscripciones anteriores. Conserva los valores para mantener su correspondencia.', 'toolsbox-registros' ),
+			'templateWarning'  => __( 'La plantilla reemplazará los campos activos. Los campos con datos se archivarán. ¿Continuar?', 'toolsbox-registros' ),
+			'invalid'          => __( 'Revisa las etiquetas, claves, roles y opciones: no pueden estar vacíos ni repetir valores. Comprueba también los valores predeterminados y los límites.', 'toolsbox-registros' ),
 			/* translators: 1: Campo; 2: Detalle del error. */
-			'invalidField'    => __( 'Campo «%1$s»: %2$s', 'toolsbox-registros' ),
-			'field'           => __( 'sin etiqueta', 'toolsbox-registros' ),
-			'invalidKey'      => __( 'la clave está vacía, no es válida o está repetida', 'toolsbox-registros' ),
-			'invalidLabel'    => __( 'la etiqueta está vacía o no es válida', 'toolsbox-registros' ),
+			'invalidField'     => __( 'Campo «%1$s»: %2$s', 'toolsbox-registros' ),
+			'field'            => __( 'sin etiqueta', 'toolsbox-registros' ),
+			'invalidKey'       => __( 'la clave está vacía, no es válida o está repetida', 'toolsbox-registros' ),
+			'invalidLabel'     => __( 'la etiqueta está vacía o no es válida', 'toolsbox-registros' ),
 			/* translators: %s: Rol repetido. */
-			'invalidRole'     => __( 'el rol principal «%s» ya está asignado a otro campo', 'toolsbox-registros' ),
-			'invalidOptions'  => __( 'debe tener al menos una opción', 'toolsbox-registros' ),
+			'invalidRole'      => __( 'el rol principal «%s» ya está asignado a otro campo', 'toolsbox-registros' ),
+			'invalidOptions'   => __( 'debe tener al menos una opción', 'toolsbox-registros' ),
 			/* translators: 1: Número de opción; 2: Detalle del error. */
-			'invalidOption'   => __( 'opción %1$s: %2$s', 'toolsbox-registros' ),
+			'invalidOption'    => __( 'opción %1$s: %2$s', 'toolsbox-registros' ),
 			'emptyOptionLabel' => __( 'la etiqueta está vacía', 'toolsbox-registros' ),
 			'emptyOptionValue' => __( 'el valor guardado está vacío', 'toolsbox-registros' ),
 			/* translators: %s: Valor repetido. */
-			'duplicateOption' => __( 'el valor «%s» está repetido', 'toolsbox-registros' ),
-			'emptyCondition'  => __( 'la condición no tiene opciones permitidas', 'toolsbox-registros' ),
-			'invalidDefault'  => __( 'el valor predeterminado no pertenece a sus opciones', 'toolsbox-registros' ),
+			'duplicateOption'  => __( 'el valor «%s» está repetido', 'toolsbox-registros' ),
+			'emptyCondition'   => __( 'la condición no tiene opciones permitidas', 'toolsbox-registros' ),
+			'invalidDefault'   => __( 'el valor predeterminado no pertenece a sus opciones', 'toolsbox-registros' ),
 			/* translators: %s: Nombre del límite. */
-			'invalidLimit'    => __( 'el límite «%s» no es válido', 'toolsbox-registros' ),
-			'reversedLimit'   => __( 'el mínimo no puede superar el máximo', 'toolsbox-registros' ),
-			'changed'         => __( 'Cambios sin guardar.', 'toolsbox-registros' ),
-			'saving'          => __( 'Guardando formulario…', 'toolsbox-registros' ),
-			'noDate'          => __( 'Sin fecha', 'toolsbox-registros' ),
-			'copied'          => __( 'Shortcode copiado.', 'toolsbox-registros' ),
-			'copyManual'      => __( 'Selecciona el shortcode y cópialo con el teclado.', 'toolsbox-registros' ),
-			'slugAutomatic'   => __( 'Se genera al guardar', 'toolsbox-registros' ),
-			'newOption'       => __( 'Nueva opción', 'toolsbox-registros' ),
-			'key'             => __( 'Identificador permanente', 'toolsbox-registros' ),
-			'queryParam'      => __( 'Parámetro de URL (opcional, por ejemplo utm_source)', 'toolsbox-registros' ),
-			'archived'        => __( 'Archivado', 'toolsbox-registros' ),
-			'duplicate'       => __( 'Duplicar', 'toolsbox-registros' ),
+			'invalidLimit'     => __( 'el límite «%s» no es válido', 'toolsbox-registros' ),
+			'reversedLimit'    => __( 'el mínimo no puede superar el máximo', 'toolsbox-registros' ),
+			'changed'          => __( 'Cambios sin guardar.', 'toolsbox-registros' ),
+			'saving'           => __( 'Guardando formulario…', 'toolsbox-registros' ),
+			'savedNow'         => __( 'Guardado ✓ hace un momento.', 'toolsbox-registros' ),
+			'saveFailed'       => __( 'No se guardó. Tus cambios siguen en pantalla.', 'toolsbox-registros' ),
+			'saveOffline'      => __( 'No hay conexión con el sitio. Tus cambios siguen en pantalla: vuelve a intentarlo.', 'toolsbox-registros' ),
+			/* translators: %s: shortcode del formulario. */
+			'created'          => __( 'Formulario creado. Su shortcode es %s', 'toolsbox-registros' ),
+			'noDate'           => __( 'Sin fecha', 'toolsbox-registros' ),
+			'copied'           => __( 'Shortcode copiado.', 'toolsbox-registros' ),
+			'copyManual'       => __( 'Selecciona el shortcode y cópialo con el teclado.', 'toolsbox-registros' ),
+			'slugAutomatic'    => __( 'Se genera al guardar', 'toolsbox-registros' ),
+			'newOption'        => __( 'Nueva opción', 'toolsbox-registros' ),
+			'key'              => __( 'Identificador permanente', 'toolsbox-registros' ),
+			'queryParam'       => __( 'Parámetro de URL (opcional, por ejemplo utm_source)', 'toolsbox-registros' ),
+			'archived'         => __( 'Archivado', 'toolsbox-registros' ),
+			'duplicate'        => __( 'Duplicar', 'toolsbox-registros' ),
 			/* translators: %s: Etiqueta del campo original. */
-			'copyLabel'       => __( '%s (copia)', 'toolsbox-registros' ),
+			'copyLabel'        => __( '%s (copia)', 'toolsbox-registros' ),
 			/* translators: %s: Etiqueta del campo duplicado. */
-			'duplicated'      => __( 'Campo duplicado: %s.', 'toolsbox-registros' ),
+			'duplicated'       => __( 'Campo duplicado: %s.', 'toolsbox-registros' ),
 			/* translators: %s: Etiqueta del campo nuevo. */
-			'added'           => __( 'Campo agregado: %s.', 'toolsbox-registros' ),
+			'added'            => __( 'Campo agregado: %s.', 'toolsbox-registros' ),
 			/* translators: %s: Etiqueta del campo siguiente. */
-			'insertBefore'    => __( 'Agregar campo antes de %s', 'toolsbox-registros' ),
+			'insertBefore'     => __( 'Agregar campo antes de %s', 'toolsbox-registros' ),
 			/* translators: %s: Etiqueta del campo. */
-			'fieldActions'    => __( 'Acciones de %s', 'toolsbox-registros' ),
-			'emailPrincipal'  => __( 'Correo principal', 'toolsbox-registros' ),
-			'docPrincipal'    => __( 'Documento principal', 'toolsbox-registros' ),
+			'fieldActions'     => __( 'Acciones de %s', 'toolsbox-registros' ),
+			'emailPrincipal'   => __( 'Correo principal', 'toolsbox-registros' ),
+			'docPrincipal'     => __( 'Documento principal', 'toolsbox-registros' ),
 			/* translators: %s: Etiquetas de los campos padre. */
-			'dependsOn'       => __( 'Depende de %s', 'toolsbox-registros' ),
-			'oneOption'       => __( '1 opción', 'toolsbox-registros' ),
+			'dependsOn'        => __( 'Depende de %s', 'toolsbox-registros' ),
+			'oneOption'        => __( '1 opción', 'toolsbox-registros' ),
 			/* translators: %s: Cantidad de opciones. */
-			'optionCount'     => __( '%s opciones', 'toolsbox-registros' ),
-			'expandAll'       => __( 'Expandir todo', 'toolsbox-registros' ),
-			'collapseAll'     => __( 'Contraer todo', 'toolsbox-registros' ),
-			'templateApplied' => __( 'Plantilla aplicada.', 'toolsbox-registros' ),
+			'optionCount'      => __( '%s opciones', 'toolsbox-registros' ),
+			'expandAll'        => __( 'Expandir todo', 'toolsbox-registros' ),
+			'collapseAll'      => __( 'Contraer todo', 'toolsbox-registros' ),
+			'templateApplied'  => __( 'Plantilla aplicada.', 'toolsbox-registros' ),
+			'review'           => $this->review_labels(),
+		);
+	}
+
+	/**
+	 * Mensajes de la revisión en vivo del editor.
+	 *
+	 * @return array<string,string>
+	 */
+	private function review_labels(): array {
+		return array(
+			'allGood'           => __( 'Todo en orden. Puedes guardar.', 'toolsbox-registros' ),
+			/* translators: 1: cantidad de errores, 2: cantidad de avisos con su palabra («1 aviso», «3 avisos»). */
+			'summary'           => __( '%1$s por corregir · %2$s', 'toolsbox-registros' ),
+			/* translators: %s: cantidad de avisos con su palabra («1 aviso», «3 avisos»). */
+			'onlyWarnings'      => __( 'Sin errores · %s para revisar.', 'toolsbox-registros' ),
+			'warningOne'        => __( '1 aviso', 'toolsbox-registros' ),
+			/* translators: %s: cantidad de avisos. */
+			'warningMany'       => __( '%s avisos', 'toolsbox-registros' ),
+			/* translators: %s: cantidad de problemas adicionales. */
+			'more'              => __( 'y %s más…', 'toolsbox-registros' ),
+			'error'             => __( 'Corregir', 'toolsbox-registros' ),
+			'warning'           => __( 'Revisar', 'toolsbox-registros' ),
+			/* translators: %s: cantidad de errores. */
+			'blocked'           => __( 'No se guardó: hay %s problemas por corregir. Revisa la lista «Revisión» junto al botón Guardar.', 'toolsbox-registros' ),
+			'titleEmpty'        => __( 'Escribe el nombre del formulario.', 'toolsbox-registros' ),
+			'noFields'          => __( 'El formulario no tiene campos: agrega al menos uno o usa una plantilla.', 'toolsbox-registros' ),
+			'noFieldsPublished' => __( 'Un formulario publicado necesita al menos un campo.', 'toolsbox-registros' ),
+			/* translators: %s: etiqueta repetida. */
+			'duplicateLabel'    => __( 'Hay otro campo llamado «%s». Usa nombres distintos para no confundirlos en el listado, la exportación y el PDF.', 'toolsbox-registros' ),
+			/* translators: %s: título del encabezado. */
+			'emptyHeading'      => __( 'El encabezado «%s» no tiene campos debajo: quítalo o agrega campos.', 'toolsbox-registros' ),
+			/* translators: %s: etiqueta del campo. */
+			'cjk'               => __( '«%s» tiene caracteres japoneses, chinos o coreanos: no se imprimen en el PDF.', 'toolsbox-registros' ),
+			'noEmail'           => __( 'Ningún campo tiene el rol «Correo principal»: no se podrá identificar el correo del inscrito.', 'toolsbox-registros' ),
+			'capacity'          => __( 'El cupo debe ser un número entero, 0 o mayor (0 = ilimitado).', 'toolsbox-registros' ),
+			'capacityFull'      => __( 'El cupo ya está lleno y la lista de espera está desactivada: nadie más podrá inscribirse.', 'toolsbox-registros' ),
+			'datesReversed'     => __( 'El cierre de inscripciones es anterior a la apertura.', 'toolsbox-registros' ),
+			'closedPast'        => __( 'La fecha de cierre ya pasó: el formulario publicado no recibirá inscripciones.', 'toolsbox-registros' ),
+			'eventReversed'     => __( 'El fin del evento es anterior a su inicio.', 'toolsbox-registros' ),
+			'redirectUrl'       => __( 'Escribe una dirección completa para la redirección, que empiece por https://', 'toolsbox-registros' ),
+			'successEmpty'      => __( 'El mensaje de éxito está vacío: la persona no verá confirmación al inscribirse.', 'toolsbox-registros' ),
+			'duplicatesEmail'   => __( 'El control de duplicados por correo necesita un campo con el rol «Correo principal». Sin él, las inscripciones fallarán.', 'toolsbox-registros' ),
+			'duplicatesDoc'     => __( 'El control de duplicados por documento necesita un campo con el rol «Documento principal». Sin él, las inscripciones fallarán.', 'toolsbox-registros' ),
+			'backgroundMissing' => __( 'Elegiste «Mi propio membrete» pero no hay imagen: elige una o cambia el fondo.', 'toolsbox-registros' ),
+			'watermarkNoLogo'   => __( 'La marca de agua usa el logo, pero no hay logo elegido.', 'toolsbox-registros' ),
+			'pdfNumber'         => __( 'Usa un número entero entre 0 y 200 (separación entre campos: 8 a 60).', 'toolsbox-registros' ),
+			'pdfNoFields'       => __( 'El PDF está activado pero el formulario no tiene campos.', 'toolsbox-registros' ),
+			'recipientsInvalid' => __( 'Revisa los destinatarios: escribe correos válidos separados por coma.', 'toolsbox-registros' ),
+			'recipientsEmpty'   => __( 'El aviso al administrador está activado pero no tiene destinatarios.', 'toolsbox-registros' ),
+			'subjectEmpty'      => __( 'Escribe el asunto del correo.', 'toolsbox-registros' ),
+			'attendeeNoEmail'   => __( 'Para confirmar por correo al inscrito, un campo debe tener el rol «Correo principal».', 'toolsbox-registros' ),
 		);
 	}
 }

@@ -119,6 +119,29 @@ final class RepositoriesTest extends TestCase {
 		);
 	}
 
+	public function test_background_save_returns_new_revision_and_chains_saves_without_reload(): void {
+		$form   = $this->form( $this->conditional_settings() );
+		$editor = new FormEditorPage( $this->forms );
+		$input  = $this->editor_input( $form );
+		$input['tbreg_title'] = 'Guardado en segundo plano';
+		$first = $editor->ajax_response( $input );
+		$this->assertTrue( $first['success'] ); $this->assertSame( 200, $first['status'] );
+		$this->assertSame( $form->id(), $first['data']['id'] ); $this->assertNotSame( $form->revision(), $first['data']['revision'] );
+		$this->assertSame( 'Guardado en segundo plano', $this->forms->find( $form->id() )->get( 'title' ) );
+		$this->assertSame( array_column( $form->toArray()['fields'], 'key' ), array_column( $first['data']['fields'], 'key' ) );
+		$this->assertStringContainsString( 'id=' . $form->id(), $first['data']['editUrl'] );
+		// La revisión devuelta permite seguir guardando sin recargar; la antigua se rechaza.
+		$input['tbreg_revision'] = $first['data']['revision']; $input['tbreg_title'] = 'Segundo guardado';
+		$second = $editor->ajax_response( $input );
+		$this->assertTrue( $second['success'] );
+		$input['tbreg_revision'] = $first['data']['revision'];
+		$stale = $editor->ajax_response( $input );
+		$this->assertFalse( $stale['success'] ); $this->assertSame( 400, $stale['status'] ); $this->assertStringContainsString( 'Otro usuario', $stale['data']['message'] );
+		$input['tbreg_nonce'] = 'malo';
+		$this->assertSame( 403, $editor->ajax_response( $input )['status'] );
+		$this->assertSame( 'Segundo guardado', $this->forms->find( $form->id() )->get( 'title' ) );
+	}
+
 	public function test_editor_inactive_settings_and_after_submit_action(): void {
 		$form = $this->form( $this->conditional_settings() );
 		$input = $this->editor_input( $form ); $input['tbreg_after_submit'] = 'redirect';
@@ -475,7 +498,7 @@ final class RepositoriesTest extends TestCase {
 		$this->assertStringContainsString( 'name="tbreg_nonce"', $html );
 		$this->assertStringContainsString( 'name="tbreg_fields"', $html );
 		$this->assertSame( count( Field::TYPES ), substr_count( $html, 'class="button tbreg-add-field"' ) );
-		$this->assertSame( 3, substr_count( $html, 'role="tabpanel"' ) );
+		$this->assertSame( 4, substr_count( $html, 'role="tabpanel"' ) );
 		$this->assertSame( 1, substr_count( $html, 'name="tbreg_status"' ) );
 		$this->assertStringNotContainsString( 'tbreg-panel-publish', $html );
 		$this->assertStringContainsString( 'tbreg-publish postbox', $html );

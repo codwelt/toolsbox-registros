@@ -124,7 +124,7 @@ final class FormEditorPage {
 					'description' => $input['tbreg_description'] ?? '',
 					'status'      => $input['tbreg_status'] ?? 'draft',
 					'fields'      => $fields,
-					'settings'    => $this->settings_input( $input['tbreg_settings'] ?? array(), $input['tbreg_after_submit'] ?? null ),
+					'settings'    => $this->settings_input( $input['tbreg_settings'] ?? array(), $input['tbreg_after_submit'] ?? null, $input['tbreg_pdf_kind'] ?? null ),
 				)
 			);
 			return $this->forms->save( $form, $id > 0 ? $input['tbreg_revision'] : null );
@@ -142,10 +142,11 @@ final class FormEditorPage {
 	 *
 	 * @param mixed $raw Ajustes recibidos.
 	 * @param mixed $mode Acción de interfaz, sin persistir en el esquema.
+	 * @param mixed $pdf_kind Tipo de PDF elegido: receipt, classic o sections.
 	 * @return array<string,mixed>
 	 * @throws \InvalidArgumentException Si un control contiene datos inválidos.
 	 */
-	private function settings_input( mixed $raw, mixed $mode = null ): array {
+	private function settings_input( mixed $raw, mixed $mode = null, mixed $pdf_kind = null ): array {
 		if ( ! is_array( $raw ) ) {
 			throw new \InvalidArgumentException( esc_html__( 'La configuración no es válida.', 'toolsbox-registros' ) );
 		}
@@ -174,6 +175,18 @@ final class FormEditorPage {
 		if ( isset( $raw['pdf'] ) ) {
 			if ( ! is_array( $raw['pdf'] ) ) {
 				throw new \InvalidArgumentException( esc_html__( 'El diseño del PDF no es válido.', 'toolsbox-registros' ) );
+			}
+			// El tipo de PDF elegido en el editor fija la plantilla y el formato de página.
+			if ( null !== $pdf_kind ) {
+				$kinds = array(
+					'receipt'  => array( 'receipt', 'letter' ),
+					'classic'  => array( 'enrollment', 'letter' ),
+					'sections' => array( 'enrollment', 'japanese' ),
+				);
+				if ( ! is_string( $pdf_kind ) || ! isset( $kinds[ $pdf_kind ] ) ) {
+					throw new \InvalidArgumentException( esc_html__( 'El tipo de PDF no es válido.', 'toolsbox-registros' ) );
+				}
+				list( $raw['pdf']['template'], $raw['pdf']['page_format'] ) = $kinds[ $pdf_kind ];
 			}
 			$pdf_defaults = \Codwelt\ToolsBoxRegistros\Export\PdfDesign::defaults();
 			foreach ( array( 'show_options', 'photo_box', 'watermark' ) as $name ) {
@@ -305,6 +318,66 @@ final class FormEditorPage {
 	}
 
 	/**
+	 * Guarda sin recargar la página: responde JSON con el estado nuevo del editor.
+	 *
+	 * @return void
+	 */
+	public function handle_save_ajax(): void {
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized,WordPress.Security.NonceVerification.Missing -- save() verifica el nonce y valida estructura, tipos y cadenas.
+		$response = $this->ajax_response( wp_unslash( $_POST ) );
+		if ( $response['success'] ) {
+			wp_send_json_success( $response['data'] );
+		}
+		wp_send_json_error( $response['data'], $response['status'] );
+	}
+
+	/**
+	 * Resultado del guardado en segundo plano.
+	 *
+	 * @param array<string,mixed> $input Petición sin slashes.
+	 * @return array{success:bool,status:int,data:array<string,mixed>}
+	 */
+	public function ajax_response( array $input ): array {
+		if ( ! current_user_can( 'tbreg_manage_forms' ) ) {
+			return array(
+				'success' => false,
+				'status'  => 403,
+				'data'    => array( 'message' => __( 'No tienes permiso para administrar formularios.', 'toolsbox-registros' ) ),
+			);
+		}
+		$result = $this->save( $input );
+		if ( is_wp_error( $result ) ) {
+			return array(
+				'success' => false,
+				'status'  => 'tbreg_invalid_nonce' === $result->get_error_code() ? 403 : 400,
+				'data'    => array( 'message' => $result->get_error_message() ),
+			);
+		}
+		$data = $result->toArray();
+		return array(
+			'success' => true,
+			'status'  => 200,
+			'data'    => array(
+				'message'     => __( 'Formulario guardado.', 'toolsbox-registros' ),
+				'id'          => $result->id(),
+				'revision'    => $result->revision(),
+				'status'      => $data['status'],
+				'statusLabel' => FormsListTable::form_statuses()[ $data['status'] ] ?? $data['status'],
+				'slug'        => $data['slug'],
+				'fields'      => $data['fields'],
+				'used'        => $this->forms->usedFieldKeys( $result->id() ),
+				'editUrl'     => add_query_arg(
+					array(
+						'page' => 'toolsbox-registros-edit',
+						'id'   => $result->id(),
+					),
+					admin_url( 'admin.php' )
+				),
+			),
+		);
+	}
+
+	/**
 	 * Obtiene el estado autorizado para render y assets del editor.
 	 *
 	 * @return array<string,mixed>
@@ -401,12 +474,13 @@ final class FormEditorPage {
 				<div class="tbreg-tabs" role="tablist" aria-label="<?php esc_attr_e( 'Editor del formulario', 'toolsbox-registros' ); ?>">
 					<?php
 					foreach ( array(
-						'fields'        => __( 'Campos', 'toolsbox-registros' ),
-						'settings'      => __( 'Configuración', 'toolsbox-registros' ),
-						'notifications' => __( 'Notificaciones', 'toolsbox-registros' ),
+						'fields'        => __( '1. Campos', 'toolsbox-registros' ),
+						'settings'      => __( '2. Inscripción', 'toolsbox-registros' ),
+						'pdf'           => __( '3. Comprobante PDF', 'toolsbox-registros' ),
+						'notifications' => __( '4. Correos', 'toolsbox-registros' ),
 					) as $key => $label ) :
 						?>
-						<button type="button" role="tab" id="tbreg-tab-<?php echo esc_attr( $key ); ?>" aria-controls="tbreg-panel-<?php echo esc_attr( $key ); ?>" aria-selected="<?php echo 'fields' === $key ? 'true' : 'false'; ?>" tabindex="<?php echo 'fields' === $key ? '0' : '-1'; ?>" data-tab="<?php echo esc_attr( $key ); ?>"><?php echo esc_html( $label ); ?></button>
+						<button type="button" role="tab" id="tbreg-tab-<?php echo esc_attr( $key ); ?>" aria-controls="tbreg-panel-<?php echo esc_attr( $key ); ?>" aria-selected="<?php echo 'fields' === $key ? 'true' : 'false'; ?>" tabindex="<?php echo 'fields' === $key ? '0' : '-1'; ?>" data-tab="<?php echo esc_attr( $key ); ?>"><?php echo esc_html( $label ); ?><span class="tbreg-tab-issues" hidden></span></button>
 					<?php endforeach; ?>
 				</div>
 				<section id="tbreg-panel-fields" role="tabpanel" aria-labelledby="tbreg-tab-fields" class="tbreg-panel">
@@ -446,6 +520,7 @@ final class FormEditorPage {
 				</section>
 				<?php
 				$this->settings_panel( $data );
+				$this->pdf_panel( $data );
 				$this->notifications_panel( $settings );
 				?>
 				</div>
@@ -466,6 +541,14 @@ final class FormEditorPage {
 		$settings = $data['settings'];
 		?>
 		<section id="tbreg-panel-settings" role="tabpanel" aria-labelledby="tbreg-tab-settings" class="tbreg-panel" hidden>
+			<p class="tbreg-panel-intro"><?php esc_html_e( 'Datos de la actividad, cupos y fechas, lo que se muestra al terminar y los textos de matrícula. Todo es opcional: los valores por defecto funcionan.', 'toolsbox-registros' ); ?></p>
+			<nav class="tbreg-section-index" aria-label="<?php esc_attr_e( 'Secciones de la inscripción', 'toolsbox-registros' ); ?>">
+				<a href="#tbreg-event-title"><?php esc_html_e( 'Evento', 'toolsbox-registros' ); ?></a>
+				<a href="#tbreg-learning-content-title"><?php esc_html_e( 'Textos de matrícula', 'toolsbox-registros' ); ?></a>
+				<a href="#tbreg-registration-title"><?php esc_html_e( 'Cupos y fechas', 'toolsbox-registros' ); ?></a>
+				<a href="#tbreg-after-title"><?php esc_html_e( 'Al terminar', 'toolsbox-registros' ); ?></a>
+				<a href="#tbreg-privacy-title"><?php esc_html_e( 'Privacidad', 'toolsbox-registros' ); ?></a>
+			</nav>
 			<section class="tbreg-settings-card postbox" aria-labelledby="tbreg-event-title">
 				<h2 id="tbreg-event-title"><?php esc_html_e( 'Información del evento', 'toolsbox-registros' ); ?></h2>
 				<p class="description"><?php esc_html_e( 'Describe la actividad a la que se inscribirán las personas.', 'toolsbox-registros' ); ?></p>
@@ -491,7 +574,7 @@ final class FormEditorPage {
 			</section>
 			<section class="tbreg-settings-card postbox" aria-labelledby="tbreg-learning-content-title">
 				<h2 id="tbreg-learning-content-title"><?php esc_html_e( 'Información para la matrícula', 'toolsbox-registros' ); ?></h2>
-				<p class="description"><?php esc_html_e( 'Estos contenidos se muestran en el formulario público antes de los campos de inscripción.', 'toolsbox-registros' ); ?></p>
+				<p class="description"><?php esc_html_e( 'Textos que la persona debe leer: se muestran en el formulario antes de los campos y se imprimen al final del PDF. Escríbelos aquí una sola vez.', 'toolsbox-registros' ); ?></p>
 				<?php
 				$this->html_control(
 					'tbreg_settings[learning_logistics_html]',
@@ -508,7 +591,7 @@ final class FormEditorPage {
 				?>
 			</section>
 			<section id="tbreg-registration-settings" class="tbreg-settings-card postbox" aria-labelledby="tbreg-registration-title">
-				<h2 id="tbreg-registration-title"><?php esc_html_e( 'Inscripciones', 'toolsbox-registros' ); ?></h2>
+				<h2 id="tbreg-registration-title"><?php esc_html_e( 'Cupos y fechas', 'toolsbox-registros' ); ?></h2>
 				<p class="description"><?php esc_html_e( 'Define cuándo se reciben inscripciones y cómo se controlan los cupos.', 'toolsbox-registros' ); ?></p>
 				<div class="tbreg-settings-grid">
 					<div>
@@ -557,120 +640,6 @@ final class FormEditorPage {
 				<p id="tbreg-redirect-help" class="description" <?php echo '' === $settings['redirect_url'] ? 'hidden' : ''; ?>><?php echo esc_html( sprintf( /* translators: %s: Dirección de redirección que se eliminará al guardar. */ __( 'Si guardas con «Mostrar mensaje», se quitará la redirección a %s.', 'toolsbox-registros' ), $settings['redirect_url'] ) ); ?></p>
 				<?php $this->control( 'tbreg_settings[submit_label]', __( 'Texto del botón de envío', 'toolsbox-registros' ), $settings['submit_label'] ); ?>
 			</section>
-			<section class="tbreg-settings-card postbox" aria-labelledby="tbreg-pdf-title">
-				<h2 id="tbreg-pdf-title"><?php esc_html_e( 'Comprobante en PDF', 'toolsbox-registros' ); ?></h2>
-				<p class="description"><?php esc_html_e( 'Ofrece un comprobante descargable al completar la inscripción.', 'toolsbox-registros' ); ?></p>
-				<?php $this->checkbox_control( 'tbreg_settings[pdf_enabled]', __( 'Ofrecer PDF al inscrito', 'toolsbox-registros' ), $settings['pdf_enabled'], 'tbreg-pdf-options' ); ?>
-				<div id="tbreg-pdf-options" data-tbreg-dependent="pdf">
-					<?php
-					$design = $settings['pdf'];
-					$this->select_control(
-						'tbreg_settings[pdf][template]',
-						__( 'Diseño del PDF', 'toolsbox-registros' ),
-						$design['template'],
-						array(
-							'receipt'    => __( 'Constancia de inscripción', 'toolsbox-registros' ),
-							'enrollment' => __( 'Formato de inscripción y matrícula', 'toolsbox-registros' ),
-						)
-					);
-					$this->select_control(
-						'tbreg_settings[pdf][page_format]',
-						__( 'Formato de página', 'toolsbox-registros' ),
-						$design['page_format'],
-						array(
-							'letter'   => __( 'Clásico: una sola caja (carta)', 'toolsbox-registros' ),
-							'japanese' => __( 'Por secciones, con estilos configurables (carta)', 'toolsbox-registros' ),
-						)
-					);
-					echo '<div class="tbreg-pdf-layout-controls">';
-						$this->control( 'tbreg_settings[pdf][top_margin]', __( 'Espacio superior del contenido (pt)', 'toolsbox-registros' ), (string) $design['top_margin'], 'number' );
-						$this->control( 'tbreg_settings[pdf][bottom_margin]', __( 'Espacio inferior del contenido (pt)', 'toolsbox-registros' ), (string) $design['bottom_margin'], 'number' );
-						$this->control( 'tbreg_settings[pdf][field_padding]', __( 'Separación vertical entre campos (pt)', 'toolsbox-registros' ), (string) $design['field_padding'], 'number' );
-						$this->select_control(
-							'tbreg_settings[pdf][text_alignment]',
-							__( 'Alineación de textos', 'toolsbox-registros' ),
-							$design['text_alignment'],
-							array(
-								'left'   => __( 'Izquierda', 'toolsbox-registros' ),
-								'center' => __( 'Centrada', 'toolsbox-registros' ),
-								'right'  => __( 'Derecha', 'toolsbox-registros' ),
-							)
-						);
-						$this->select_control(
-							'tbreg_settings[pdf][title_alignment]',
-							__( 'Alineación de títulos', 'toolsbox-registros' ),
-							$design['title_alignment'],
-							array(
-								'left'   => __( 'Izquierda', 'toolsbox-registros' ),
-								'center' => __( 'Centrada', 'toolsbox-registros' ),
-								'right'  => __( 'Derecha', 'toolsbox-registros' ),
-							)
-						);
-					echo '</div>';
-					$this->select_control(
-						'tbreg_settings[pdf][page_background]',
-						__( 'Fondo del PDF', 'toolsbox-registros' ),
-						$design['page_background'],
-						array(
-							'none'    => __( 'Sin membrete', 'toolsbox-registros' ),
-							'codwelt' => __( 'Membrete CodWelt', 'toolsbox-registros' ),
-							'custom'  => __( 'Mi propio membrete', 'toolsbox-registros' ),
-						)
-					);
-					$this->background_control( $design['page_background_id'] );
-					?>
-					<div class="tbreg-pdf-colors">
-						<?php
-						$this->control( 'tbreg_settings[pdf][primary_color]', __( 'Color principal', 'toolsbox-registros' ), $design['primary_color'], 'color' );
-						$this->control( 'tbreg_settings[pdf][accent_color]', __( 'Color de los títulos de sección', 'toolsbox-registros' ), $design['accent_color'], 'color' );
-						?>
-					</div>
-					<?php $this->style_panel( $design['style'] ); ?>
-					<div data-tbreg-dependent="pdf_receipt"><?php $this->control( 'tbreg_settings[receipt_text]', __( 'Texto de la segunda página del PDF', 'toolsbox-registros' ), $settings['receipt_text'], 'textarea' ); ?></div>
-					<div data-tbreg-dependent="pdf_enrollment">
-						<?php $this->logo_control( $design['logo_id'] ); ?>
-						<?php
-						$this->control( 'tbreg_settings[pdf][title]', __( 'Título de la banda superior (vacío: nombre del sitio)', 'toolsbox-registros' ), $design['title'] );
-						$this->control( 'tbreg_settings[pdf][subtitle]', __( 'Subtítulo, una línea por renglón (vacío: «Formato de inscripción y matrícula» y el nombre del formulario)', 'toolsbox-registros' ), $design['subtitle'], 'textarea' );
-						$this->checkbox_control( 'tbreg_settings[pdf][show_options]', __( 'Mostrar todas las opciones con casillas, marcando las elegidas', 'toolsbox-registros' ), $design['show_options'] );
-						$this->checkbox_control( 'tbreg_settings[pdf][photo_box]', __( 'Incluir recuadro para la foto', 'toolsbox-registros' ), $design['photo_box'] );
-						$this->checkbox_control( 'tbreg_settings[pdf][watermark]', __( 'Usar el logo como marca de agua de fondo', 'toolsbox-registros' ), $design['watermark'] );
-						?>
-						<p class="description"><?php esc_html_e( 'Deja los caracteres japoneses como 日本語 en el logo o usa una fuente CJK reducida: DejaVu Sans no contiene glifos CJK y los mostrará como cuadros.', 'toolsbox-registros' ); ?></p>
-						<p class="description"><?php esc_html_e( 'Los campos de opciones de medio o tercio de ancho se imprimen lado a lado. Si todas las opciones de un campo tienen la forma «Fila | Opción» (por ejemplo «Sábados | 8:00 a. m. a 11:00 a. m.»), se imprimen como una cuadrícula con una fila por grupo.', 'toolsbox-registros' ); ?></p>
-						<?php
-						$this->control( 'tbreg_settings[pdf][office_fields]', __( 'Espacio de uso exclusivo de la institución (un dato por línea)', 'toolsbox-registros' ), $design['office_fields'], 'textarea' );
-						$this->control( 'tbreg_settings[pdf][intro]', __( 'Texto introductorio', 'toolsbox-registros' ), $design['intro'], 'textarea' );
-						$this->control( 'tbreg_settings[pdf][terms]', __( 'Condiciones', 'toolsbox-registros' ), $design['terms'], 'textarea' );
-						?>
-						<p class="description"><?php esc_html_e( 'Empieza una línea con «## » para crear un título de sección. Encierra una línea entre ** para resaltarla en negrita.', 'toolsbox-registros' ); ?></p>
-						<?php
-						$this->control( 'tbreg_settings[pdf][signatures]', __( 'Firmas (una por línea)', 'toolsbox-registros' ), $design['signatures'], 'textarea' );
-						$this->control( 'tbreg_settings[pdf][footer]', __( 'Pie de página', 'toolsbox-registros' ), $design['footer'] );
-						?>
-					</div>
-					<?php if ( $data['id'] > 0 ) : ?>
-						<p><a class="button" href="
-						<?php
-						echo esc_url(
-							wp_nonce_url(
-								add_query_arg(
-									array(
-										'action'  => 'tbreg_pdf_sample',
-										'form_id' => $data['id'],
-									),
-									admin_url( 'admin-post.php' )
-								),
-								'tbreg_pdf_sample_' . $data['id']
-							)
-						);
-						?>
-													" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Abrir formato en blanco', 'toolsbox-registros' ); ?></a></p>
-						<p class="description"><?php esc_html_e( 'El PDF se abre en una pestaña nueva y usa el diseño guardado: guarda los cambios antes de abrirlo.', 'toolsbox-registros' ); ?></p>
-					<?php endif; ?>
-					<p class="description"><?php esc_html_e( 'Con el PDF activado se muestra el comprobante con su enlace de descarga, en lugar de redirigir automáticamente.', 'toolsbox-registros' ); ?></p>
-				</div>
-			</section>
 			<section class="tbreg-settings-card postbox" aria-labelledby="tbreg-privacy-title">
 				<h2 id="tbreg-privacy-title"><?php esc_html_e( 'Privacidad y seguridad', 'toolsbox-registros' ); ?></h2>
 				<p class="description"><?php esc_html_e( 'Configura la autorización de datos y la verificación adicional contra envíos automáticos.', 'toolsbox-registros' ); ?></p>
@@ -687,6 +656,163 @@ final class FormEditorPage {
 					)
 				);
 				?>
+			</section>
+		</section>
+		<?php
+	}
+
+	/**
+	 * Comprobante en PDF, organizado en pasos.
+	 *
+	 * @param array<string,mixed> $data Formulario.
+	 * @return void
+	 */
+	private function pdf_panel( array $data ): void {
+		$settings = $data['settings'];
+		$design   = $settings['pdf'];
+		$kind     = 'receipt' === $design['template'] ? 'receipt' : ( 'japanese' === $design['page_format'] ? 'sections' : 'classic' );
+		$sample   = $data['id'] > 0 ? wp_nonce_url(
+			add_query_arg(
+				array(
+					'action'  => 'tbreg_pdf_sample',
+					'form_id' => $data['id'],
+				),
+				admin_url( 'admin-post.php' )
+			),
+			'tbreg_pdf_sample_' . $data['id']
+		) : '';
+		?>
+		<section id="tbreg-panel-pdf" role="tabpanel" aria-labelledby="tbreg-tab-pdf" class="tbreg-panel" hidden>
+			<section class="tbreg-settings-card postbox" aria-labelledby="tbreg-pdf-title">
+				<div class="tbreg-card-heading">
+					<div>
+						<h2 id="tbreg-pdf-title"><?php esc_html_e( 'Comprobante en PDF', 'toolsbox-registros' ); ?></h2>
+						<p class="description"><?php esc_html_e( 'Al terminar la inscripción, la persona puede descargar un PDF con sus datos. También lo descargas tú desde cada inscripción.', 'toolsbox-registros' ); ?></p>
+					</div>
+					<?php if ( '' !== $sample ) : ?>
+						<a class="button tbreg-pdf-sample" href="<?php echo esc_url( $sample ); ?>" target="_blank" rel="noopener noreferrer" data-tbreg-dependent="pdf"><span class="dashicons dashicons-visibility" aria-hidden="true"></span> <?php esc_html_e( 'Ver PDF de ejemplo', 'toolsbox-registros' ); ?></a>
+					<?php endif; ?>
+				</div>
+				<?php $this->checkbox_control( 'tbreg_settings[pdf_enabled]', __( 'Ofrecer PDF al inscrito', 'toolsbox-registros' ), $settings['pdf_enabled'], 'tbreg-pdf-options' ); ?>
+				<div id="tbreg-pdf-options" data-tbreg-dependent="pdf">
+					<p class="tbreg-pdf-sample-note" data-tbreg-dependent="pdf"><?php esc_html_e( 'El ejemplo usa lo último que guardaste: guarda antes de abrirlo para ver tus cambios.', 'toolsbox-registros' ); ?></p>
+					<input type="hidden" name="tbreg_settings[pdf][template]" value="<?php echo esc_attr( $design['template'] ); ?>">
+					<input type="hidden" name="tbreg_settings[pdf][page_format]" value="<?php echo esc_attr( $design['page_format'] ); ?>">
+					<fieldset class="tbreg-pdf-kinds">
+						<legend><?php esc_html_e( 'Paso 1 · ¿Qué tipo de PDF necesitas?', 'toolsbox-registros' ); ?></legend>
+						<?php
+						foreach ( array(
+							'sections' => array( __( 'Formato de matrícula por secciones', 'toolsbox-registros' ), __( 'Recomendado. Cajas por sección con estilos configurables: bordes, colores, casillas y más.', 'toolsbox-registros' ) ),
+							'classic'  => array( __( 'Formato de matrícula clásico', 'toolsbox-registros' ), __( 'Todos los datos en una sola caja, con espacio para la institución y condiciones.', 'toolsbox-registros' ) ),
+							'receipt'  => array( __( 'Constancia sencilla', 'toolsbox-registros' ), __( 'Una página con los datos enviados y un texto libre. Ideal para eventos.', 'toolsbox-registros' ) ),
+						) as $value => $texts ) :
+							?>
+							<label class="tbreg-choice-card"><input type="radio" name="tbreg_pdf_kind" value="<?php echo esc_attr( $value ); ?>" <?php checked( $kind, $value ); ?>><span><strong><?php echo esc_html( $texts[0] ); ?></strong><small><?php echo esc_html( $texts[1] ); ?></small></span></label>
+						<?php endforeach; ?>
+					</fieldset>
+
+					<details class="tbreg-step" open>
+						<summary><span class="tbreg-step-title"><?php esc_html_e( 'Paso 2 · Membrete, logo y colores', 'toolsbox-registros' ); ?></span><span class="tbreg-step-help"><?php esc_html_e( 'La imagen de fondo de cada página, el logo y los colores principales.', 'toolsbox-registros' ); ?></span></summary>
+						<div class="tbreg-step-body">
+							<div class="tbreg-settings-grid">
+								<div>
+								<?php
+								$this->select_control(
+									'tbreg_settings[pdf][page_background]',
+									__( 'Fondo de las páginas', 'toolsbox-registros' ),
+									$design['page_background'],
+									array(
+										'none'    => __( 'Sin membrete (banda de color con el título)', 'toolsbox-registros' ),
+										'codwelt' => __( 'Membrete CodWelt', 'toolsbox-registros' ),
+										'custom'  => __( 'Mi propio membrete (imagen tamaño carta)', 'toolsbox-registros' ),
+									)
+								);
+								$this->background_control( $design['page_background_id'] );
+								?>
+								</div>
+								<div data-tbreg-dependent="pdf_enrollment"><?php $this->logo_control( $design['logo_id'] ); ?></div>
+							</div>
+							<div class="tbreg-pdf-colors">
+								<?php
+								$this->control( 'tbreg_settings[pdf][primary_color]', __( 'Color principal', 'toolsbox-registros' ), $design['primary_color'], 'color' );
+								$this->control( 'tbreg_settings[pdf][accent_color]', __( 'Color de los títulos de sección', 'toolsbox-registros' ), $design['accent_color'], 'color' );
+								?>
+							</div>
+							<div data-tbreg-dependent="pdf_enrollment">
+								<?php
+								$this->checkbox_control( 'tbreg_settings[pdf][watermark]', __( 'Usar el logo como marca de agua de fondo', 'toolsbox-registros' ), $design['watermark'] );
+								$this->control( 'tbreg_settings[pdf][title]', __( 'Título del documento', 'toolsbox-registros' ), $design['title'] );
+								echo '<p class="description">' . esc_html__( 'Si lo dejas vacío se usa el nombre del sitio.', 'toolsbox-registros' ) . '</p>';
+								$this->control( 'tbreg_settings[pdf][subtitle]', __( 'Subtítulo (una línea por renglón)', 'toolsbox-registros' ), $design['subtitle'], 'textarea' );
+								echo '<p class="description">' . esc_html__( 'Si lo dejas vacío se usa «Formato de inscripción y matrícula» y el nombre del formulario. Los caracteres japoneses, chinos o coreanos no se imprimen: inclúyelos dentro de la imagen del logo o del membrete.', 'toolsbox-registros' ) . '</p>';
+								?>
+							</div>
+						</div>
+					</details>
+
+					<details class="tbreg-step">
+						<summary><span class="tbreg-step-title"><?php esc_html_e( 'Paso 3 · Qué incluye el PDF', 'toolsbox-registros' ); ?></span><span class="tbreg-step-help"><?php esc_html_e( 'Casillas, foto, firmas, espacio de la institución y textos.', 'toolsbox-registros' ); ?></span></summary>
+						<div class="tbreg-step-body">
+							<div data-tbreg-dependent="pdf_receipt"><?php $this->control( 'tbreg_settings[receipt_text]', __( 'Texto de la segunda página', 'toolsbox-registros' ), $settings['receipt_text'], 'textarea' ); ?></div>
+							<div data-tbreg-dependent="pdf_enrollment">
+								<?php
+								$this->checkbox_control( 'tbreg_settings[pdf][show_options]', __( 'Mostrar todas las opciones con casillas y marcar las elegidas', 'toolsbox-registros' ), $design['show_options'] );
+								$this->checkbox_control( 'tbreg_settings[pdf][photo_box]', __( 'Incluir recuadro para la foto', 'toolsbox-registros' ), $design['photo_box'] );
+								echo '<p class="description">' . esc_html__( 'Consejo: los campos de opciones de medio o tercio de ancho se imprimen lado a lado. Si las opciones tienen la forma «Fila | Opción» (por ejemplo «Sábados | 8:00 a 11:00»), se imprimen como cuadrícula.', 'toolsbox-registros' ) . '</p>';
+								echo '<div class="tbreg-settings-grid">';
+								$this->control( 'tbreg_settings[pdf][signatures]', __( 'Firmas (una por línea)', 'toolsbox-registros' ), $design['signatures'], 'textarea' );
+								$this->control( 'tbreg_settings[pdf][office_fields]', __( 'Espacio de uso exclusivo de la institución (un dato por línea)', 'toolsbox-registros' ), $design['office_fields'], 'textarea' );
+								echo '</div>';
+								$this->control( 'tbreg_settings[pdf][footer]', __( 'Pie de página', 'toolsbox-registros' ), $design['footer'] );
+								?>
+								<div class="tbreg-info-box">
+									<p><?php esc_html_e( 'Los «Aspectos logísticos» y las «Condiciones de la matrícula» de la pestaña Inscripción ya se imprimen al final del PDF. Usa los campos de abajo solo para textos que deban salir únicamente en el PDF.', 'toolsbox-registros' ); ?></p>
+								</div>
+								<details class="tbreg-subsection">
+									<summary><?php esc_html_e( 'Textos solo para el PDF (opcional)', 'toolsbox-registros' ); ?></summary>
+									<?php
+									$this->control( 'tbreg_settings[pdf][intro]', __( 'Texto introductorio', 'toolsbox-registros' ), $design['intro'], 'textarea' );
+									$this->control( 'tbreg_settings[pdf][terms]', __( 'Condiciones adicionales', 'toolsbox-registros' ), $design['terms'], 'textarea' );
+									echo '<p class="description">' . esc_html__( 'Empieza una línea con «## » para crear un título de sección. Encierra una línea entre ** para resaltarla en negrita.', 'toolsbox-registros' ) . '</p>';
+									?>
+								</details>
+							</div>
+						</div>
+					</details>
+
+					<details class="tbreg-step" data-tbreg-dependent="pdf_compact">
+						<summary><span class="tbreg-step-title"><?php esc_html_e( 'Paso 4 · Estilo de las cajas', 'toolsbox-registros' ); ?></span><span class="tbreg-step-help"><?php esc_html_e( 'Empieza con un estilo listo y ajusta solo lo que quieras cambiar.', 'toolsbox-registros' ); ?></span></summary>
+						<div class="tbreg-step-body"><?php $this->style_panel( $design['style'] ); ?></div>
+					</details>
+
+					<details class="tbreg-step">
+						<summary><span class="tbreg-step-title"><?php esc_html_e( 'Paso 5 · Márgenes y alineación', 'toolsbox-registros' ); ?></span><span class="tbreg-step-help"><?php esc_html_e( 'Dónde empiezan y terminan los datos en la hoja y hacia qué lado se alinean.', 'toolsbox-registros' ); ?></span></summary>
+						<div class="tbreg-step-body tbreg-page-layout">
+							<div class="tbreg-page-controls">
+								<?php
+								$this->range_control( 'top_margin', __( 'Espacio arriba (primera página)', 'toolsbox-registros' ), __( 'Súbelo si los datos se montan sobre el membrete o el logo.', 'toolsbox-registros' ), $design['top_margin'], 0, 200 );
+								$this->range_control( 'bottom_margin', __( 'Espacio abajo', 'toolsbox-registros' ), __( 'Súbelo si el contenido tapa el pie de página del membrete.', 'toolsbox-registros' ), $design['bottom_margin'], 0, 200 );
+								$this->range_control( 'field_padding', __( 'Separación entre datos', 'toolsbox-registros' ), __( 'Distancia entre un dato y el siguiente. Menos espacio, menos páginas.', 'toolsbox-registros' ), $design['field_padding'], 8, 60 );
+								$this->align_control( 'text_alignment', __( 'Alineación de los textos', 'toolsbox-registros' ), $design['text_alignment'] );
+								$this->align_control( 'title_alignment', __( 'Alineación de los títulos', 'toolsbox-registros' ), $design['title_alignment'] );
+								?>
+								<p class="description"><?php esc_html_e( 'En las páginas siguientes el contenido empieza solo debajo del membrete.', 'toolsbox-registros' ); ?></p>
+							</div>
+							<figure class="tbreg-page-diagram" data-tbreg-page data-codwelt="<?php echo esc_url( TBREG_URL . 'assets/pdf/codwelt-membrete.jpg' ); ?>" aria-hidden="true">
+								<div class="tbreg-page-sheet">
+									<img alt="" hidden>
+									<div class="tbreg-page-band"></div>
+									<div class="tbreg-page-top"><span><?php esc_html_e( 'Espacio arriba', 'toolsbox-registros' ); ?></span></div>
+									<div class="tbreg-page-content">
+										<i class="tbreg-page-title"></i><i></i><i></i><i></i><i class="tbreg-page-title"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+									</div>
+									<div class="tbreg-page-bottom"><span><?php esc_html_e( 'Espacio abajo', 'toolsbox-registros' ); ?></span></div>
+								</div>
+								<figcaption><?php esc_html_e( 'Primera página', 'toolsbox-registros' ); ?></figcaption>
+							</figure>
+						</div>
+					</details>
+				</div>
 			</section>
 		</section>
 		<?php
@@ -839,6 +965,11 @@ final class FormEditorPage {
 					<p class="description"><?php esc_html_e( 'Guarda el formulario para ver la vista previa.', 'toolsbox-registros' ); ?></p>
 				<?php endif; ?>
 			</details>
+			<section id="tbreg-review" class="tbreg-review" data-level="ok" aria-labelledby="tbreg-review-title" data-tbreg-ui hidden>
+				<h3 id="tbreg-review-title"><?php esc_html_e( 'Revisión', 'toolsbox-registros' ); ?></h3>
+				<p id="tbreg-review-status" class="tbreg-review-status" role="status" aria-live="polite" aria-atomic="true"></p>
+				<ul id="tbreg-review-list" class="tbreg-review-list"></ul>
+			</section>
 			<p id="tbreg-builder-status" role="status" aria-live="polite" aria-atomic="true"><?php echo esc_html( $status ); ?></p>
 			<button type="submit" class="button button-primary button-large" data-tbreg-save><?php esc_html_e( 'Guardar formulario', 'toolsbox-registros' ); ?></button>
 			<span class="tbreg-save-shortcut" aria-hidden="true">Ctrl / ⌘ + S</span>
@@ -1022,26 +1153,257 @@ final class FormEditorPage {
 	}
 
 	/**
+	 * Ajustes rápidos del estilo: cada opción escribe varios estilos a la vez.
+	 *
+	 * @return array<int,array{0:string,1:array<int,array{0:string,1:array<string,mixed>}>}>
+	 */
+	private static function quick_styles(): array {
+		return array(
+			array(
+				__( 'Títulos de sección', 'toolsbox-registros' ),
+				array(
+					array( __( 'Banda', 'toolsbox-registros' ), array( 'section_header' => 'band' ) ),
+					array( __( 'Pestaña', 'toolsbox-registros' ), array( 'section_header' => 'tab' ) ),
+					array( __( 'Solo texto', 'toolsbox-registros' ), array( 'section_header' => 'none' ) ),
+				),
+			),
+			array(
+				__( 'Cómo se ven los datos', 'toolsbox-registros' ),
+				array(
+					array( __( 'Línea debajo', 'toolsbox-registros' ), array( 'input_style' => 'underline' ) ),
+					array( __( 'Mismo renglón', 'toolsbox-registros' ), array( 'input_style' => 'inline' ) ),
+					array( __( 'Recuadro', 'toolsbox-registros' ), array( 'input_style' => 'box' ) ),
+				),
+			),
+			array(
+				__( 'Bordes de las cajas', 'toolsbox-registros' ),
+				array(
+					array( __( 'Sin borde', 'toolsbox-registros' ), array( 'card_border_width' => 0 ) ),
+					array( __( 'Finos', 'toolsbox-registros' ), array( 'card_border_width' => 0.7 ) ),
+					array( __( 'Marcados', 'toolsbox-registros' ), array( 'card_border_width' => 1.2 ) ),
+				),
+			),
+			array(
+				__( 'Esquinas', 'toolsbox-registros' ),
+				array(
+					array(
+						__( 'Rectas', 'toolsbox-registros' ),
+						array(
+							'card_radius'          => 0,
+							'section_title_radius' => 0,
+							'photo_radius'         => 0,
+							'checkbox_radius'      => 0,
+						),
+					),
+					array(
+						__( 'Suaves', 'toolsbox-registros' ),
+						array(
+							'card_radius'          => 5,
+							'section_title_radius' => 5,
+							'photo_radius'         => 5,
+							'checkbox_radius'      => 0,
+						),
+					),
+					array(
+						__( 'Redondeadas', 'toolsbox-registros' ),
+						array(
+							'card_radius'          => 10,
+							'section_title_radius' => 4,
+							'photo_radius'         => 10,
+							'checkbox_radius'      => 1.5,
+						),
+					),
+				),
+			),
+			array(
+				__( 'Casillas de las opciones', 'toolsbox-registros' ),
+				array(
+					array( __( 'Antes del texto', 'toolsbox-registros' ), array( 'checkbox_position' => 'before' ) ),
+					array( __( 'Al final, en columna', 'toolsbox-registros' ), array( 'checkbox_position' => 'after' ) ),
+				),
+			),
+			array(
+				__( 'Opciones de una sola respuesta', 'toolsbox-registros' ),
+				array(
+					array( __( 'Cuadradas', 'toolsbox-registros' ), array( 'radio_shape' => 'square' ) ),
+					array( __( 'Circulares', 'toolsbox-registros' ), array( 'radio_shape' => 'circle' ) ),
+				),
+			),
+			array(
+				__( 'Filas de opciones', 'toolsbox-registros' ),
+				array(
+					array( __( 'Fondo blanco', 'toolsbox-registros' ), array( 'options_striped' => false ) ),
+					array( __( 'Alternadas en gris', 'toolsbox-registros' ), array( 'options_striped' => true ) ),
+				),
+			),
+			array(
+				__( 'Tamaño de letra', 'toolsbox-registros' ),
+				array(
+					array(
+						__( 'Pequeña', 'toolsbox-registros' ),
+						array(
+							'label_size'         => 6.5,
+							'text_size'          => 7.5,
+							'option_size'        => 7.5,
+							'section_title_size' => 7.5,
+						),
+					),
+					array(
+						__( 'Normal', 'toolsbox-registros' ),
+						array(
+							'label_size'         => 7.5,
+							'text_size'          => 8.5,
+							'option_size'        => 8.5,
+							'section_title_size' => 8.5,
+						),
+					),
+					array(
+						__( 'Grande', 'toolsbox-registros' ),
+						array(
+							'label_size'         => 8.5,
+							'text_size'          => 9.5,
+							'option_size'        => 9.5,
+							'section_title_size' => 10,
+						),
+					),
+				),
+			),
+			array(
+				__( 'Espacio dentro de las cajas', 'toolsbox-registros' ),
+				array(
+					array(
+						__( 'Compacto', 'toolsbox-registros' ),
+						array(
+							'card_padding_x'    => 6,
+							'card_padding_y'    => 5,
+							'card_gap'          => 6,
+							'option_row_height' => 13,
+						),
+					),
+					array(
+						__( 'Normal', 'toolsbox-registros' ),
+						array(
+							'card_padding_x'    => 10,
+							'card_padding_y'    => 8,
+							'card_gap'          => 10,
+							'option_row_height' => 15,
+						),
+					),
+					array(
+						__( 'Amplio', 'toolsbox-registros' ),
+						array(
+							'card_padding_x'    => 14,
+							'card_padding_y'    => 12,
+							'card_gap'          => 16,
+							'option_row_height' => 19,
+						),
+					),
+				),
+			),
+		);
+	}
+
+	/**
 	 * Controles de los estilos gráficos del PDF por secciones.
+	 *
+	 * Primero un estilo de partida, luego ajustes rápidos con vista previa y,
+	 * plegados, todos los estilos uno por uno.
 	 *
 	 * @param array<string,mixed> $style Estilos guardados.
 	 * @return void
 	 */
 	private function style_panel( array $style ): void {
 		$schema = \Codwelt\ToolsBoxRegistros\Export\PdfStyle::schema();
-		echo '<div class="tbreg-pdf-style" data-tbreg-dependent="pdf_compact">';
-		echo '<h3>' . esc_html__( 'Estilos del PDF por secciones', 'toolsbox-registros' ) . '</h3>';
-		echo '<p class="description">' . esc_html__( 'Bordes, radios, colores, rellenos y tamaños de cajas, campos y casillas. Las medidas van en puntos (72 pt = 1 pulgada). Los cambios se ven al guardar y abrir el formato en blanco.', 'toolsbox-registros' ) . '</p>';
-		echo '<p class="tbreg-pdf-style-presets">';
-		echo '<button type="button" class="button" data-tbreg-style-preset="' . esc_attr( (string) wp_json_encode( \Codwelt\ToolsBoxRegistros\Export\PdfStyle::institutional() ) ) . '">' . esc_html__( 'Aplicar estilo institucional', 'toolsbox-registros' ) . '</button> ';
-		echo '<button type="button" class="button-link" data-tbreg-style-preset="' . esc_attr( (string) wp_json_encode( \Codwelt\ToolsBoxRegistros\Export\PdfStyle::defaults() ) ) . '">' . esc_html__( 'Restablecer estilos', 'toolsbox-registros' ) . '</button>';
-		echo '</p>';
-		foreach ( self::style_groups() as $group => $items ) {
-			echo '<details class="tbreg-pdf-style-group"><summary>' . esc_html( $group ) . '</summary><div class="tbreg-pdf-style-grid">';
-			foreach ( $items as $key => $item ) {
-				$this->style_control( $key, $item[0], $schema[ $key ], $style[ $key ] ?? $schema[ $key ]['default'], $item[1] ?? array() );
-			}
-			echo '</div></details>';
+		?>
+		<div class="tbreg-pdf-style" data-tbreg-dependent="pdf_compact">
+			<div class="tbreg-style-layout">
+				<div class="tbreg-style-main">
+					<h3 class="tbreg-style-heading"><span class="tbreg-style-number" aria-hidden="true">1</span><?php esc_html_e( 'Elige un estilo de partida', 'toolsbox-registros' ); ?></h3>
+					<p class="description"><?php esc_html_e( 'Un clic cambia todo el aspecto de las cajas. Después puedes retocarlo abajo.', 'toolsbox-registros' ); ?></p>
+					<div class="tbreg-style-presets" role="group" aria-label="<?php esc_attr_e( 'Estilos de partida', 'toolsbox-registros' ); ?>">
+						<?php foreach ( \Codwelt\ToolsBoxRegistros\Export\PdfStyle::presets() as $preset => $item ) : ?>
+							<button type="button" class="tbreg-preset-card" aria-pressed="false" data-tbreg-preset-name="<?php echo esc_attr( $preset ); ?>" data-tbreg-style-preset="<?php echo esc_attr( (string) wp_json_encode( $item['values'] ) ); ?>">
+								<span class="tbreg-preset-thumb" aria-hidden="true"><?php $this->style_mock( true ); ?></span>
+								<span class="tbreg-preset-text"><strong><?php echo esc_html( $item['label'] ); ?></strong><small><?php echo esc_html( $item['description'] ); ?></small></span>
+								<span class="tbreg-preset-check dashicons dashicons-yes-alt" aria-hidden="true"></span>
+							</button>
+						<?php endforeach; ?>
+					</div>
+
+					<h3 class="tbreg-style-heading"><span class="tbreg-style-number" aria-hidden="true">2</span><?php esc_html_e( 'Ajustes rápidos', 'toolsbox-registros' ); ?></h3>
+					<p class="description"><?php esc_html_e( 'Cambia una cosa a la vez y mira el resultado en la vista previa. Si una fila no tiene nada marcado es porque usas valores personalizados.', 'toolsbox-registros' ); ?></p>
+					<div class="tbreg-quick-styles" data-tbreg-ui>
+						<?php
+						foreach ( self::quick_styles() as $index => $quick ) :
+							$label_id = 'tbreg-quick-' . $index;
+							?>
+							<div class="tbreg-quick-row">
+								<span class="tbreg-quick-label" id="<?php echo esc_attr( $label_id ); ?>"><?php echo esc_html( $quick[0] ); ?></span>
+								<span class="tbreg-segmented" role="group" aria-labelledby="<?php echo esc_attr( $label_id ); ?>" data-tbreg-quick>
+									<?php foreach ( $quick[1] as $option ) : ?>
+										<button type="button" class="tbreg-segment" aria-pressed="false" data-tbreg-quick-values="<?php echo esc_attr( (string) wp_json_encode( $option[1] ) ); ?>"><?php echo esc_html( $option[0] ); ?></button>
+									<?php endforeach; ?>
+								</span>
+							</div>
+						<?php endforeach; ?>
+						<div class="tbreg-quick-row">
+							<span class="tbreg-quick-label"><?php esc_html_e( 'Colores', 'toolsbox-registros' ); ?></span>
+							<span class="tbreg-quick-colors">
+								<label><input type="color" value="<?php echo esc_attr( (string) $style['input_line_color'] ); ?>" data-tbreg-quick-color="<?php echo esc_attr( (string) wp_json_encode( array( 'card_border_color', 'input_line_color', 'checkbox_border_color', 'photo_border_color' ) ) ); ?>"> <?php esc_html_e( 'Bordes y líneas', 'toolsbox-registros' ); ?></label>
+								<label><input type="color" value="<?php echo esc_attr( (string) $style['text_color'] ); ?>" data-tbreg-quick-color="<?php echo esc_attr( (string) wp_json_encode( array( 'label_color', 'value_color', 'text_color', 'option_text_color' ) ) ); ?>"> <?php esc_html_e( 'Textos', 'toolsbox-registros' ); ?></label>
+							</span>
+						</div>
+						<p class="description tbreg-quick-note"><?php esc_html_e( 'El color de los títulos de sección se elige en el Paso 2.', 'toolsbox-registros' ); ?></p>
+					</div>
+
+					<details class="tbreg-style-all">
+						<summary><span class="tbreg-style-number" aria-hidden="true">3</span><?php esc_html_e( 'Todos los detalles, uno por uno (opcional)', 'toolsbox-registros' ); ?></summary>
+						<p class="description"><?php esc_html_e( 'Para afinar algo que los ajustes rápidos no cubren. Las medidas van en puntos (pt): 1 pt ≈ 0,35 mm.', 'toolsbox-registros' ); ?></p>
+						<?php
+						foreach ( self::style_groups() as $group => $items ) {
+							echo '<details class="tbreg-pdf-style-group"><summary>' . esc_html( $group ) . '</summary><div class="tbreg-pdf-style-grid">';
+							foreach ( $items as $key => $item ) {
+								$this->style_control( $key, $item[0], $schema[ $key ], $style[ $key ] ?? $schema[ $key ]['default'], $item[1] ?? array() );
+							}
+							echo '</div></details>';
+						}
+						?>
+					</details>
+				</div>
+				<aside class="tbreg-style-preview" aria-label="<?php esc_attr_e( 'Vista previa del estilo', 'toolsbox-registros' ); ?>">
+					<p class="tbreg-style-preview-title"><span class="dashicons dashicons-visibility" aria-hidden="true"></span> <?php esc_html_e( 'Vista previa', 'toolsbox-registros' ); ?></p>
+					<div class="tbreg-style-preview-sheet" aria-hidden="true"><?php $this->style_mock( false ); ?></div>
+					<p class="description"><?php esc_html_e( 'Es una aproximación. Guarda y usa «Ver PDF de ejemplo» para ver el resultado exacto.', 'toolsbox-registros' ); ?></p>
+				</aside>
+			</div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Maqueta HTML de una sección del PDF; el JavaScript le aplica los estilos.
+	 *
+	 * @param bool $mini Versión reducida para las tarjetas de estilo.
+	 * @return void
+	 */
+	private function style_mock( bool $mini ): void {
+		$box = static fn ( string $text, bool $on, string $kind = 'check' ): string => '<li><i class="tbreg-mock-box tbreg-mock-' . $kind . ( $on ? ' is-on' : '' ) . '"></i><span>' . esc_html( $text ) . '</span></li>';
+		echo '<div class="tbreg-mock' . ( $mini ? ' tbreg-mock-mini' : '' ) . '" data-tbreg-mock>';
+		echo '<div class="tbreg-mock-card"><div class="tbreg-mock-head"><span>' . esc_html__( 'Datos personales', 'toolsbox-registros' ) . '</span></div><div class="tbreg-mock-body">';
+		echo '<div class="tbreg-mock-field"><span class="tbreg-mock-label">' . esc_html__( 'Nombre completo', 'toolsbox-registros' ) . '</span><span class="tbreg-mock-value">' . ( $mini ? '' : esc_html__( 'María Pérez Gómez', 'toolsbox-registros' ) ) . '</span></div>';
+		if ( ! $mini ) {
+			echo '<div class="tbreg-mock-field"><span class="tbreg-mock-label">' . esc_html__( 'Documento', 'toolsbox-registros' ) . '</span><span class="tbreg-mock-value">1.023.456.789</span></div>';
+		}
+		echo '<div class="tbreg-mock-group"><span>' . esc_html__( 'Horario', 'toolsbox-registros' ) . '</span></div><ul class="tbreg-mock-options">';
+		echo $box( __( 'Sábados 8:00 a 11:00', 'toolsbox-registros' ), true ) . $box( __( 'Lunes y miércoles', 'toolsbox-registros' ), false ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- El cierre escapa el texto.
+		if ( ! $mini ) {
+			echo $box( __( 'Martes y jueves', 'toolsbox-registros' ), false ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- El cierre escapa el texto.
+		}
+		echo '</ul></div></div>';
+		if ( ! $mini ) {
+			echo '<div class="tbreg-mock-card"><div class="tbreg-mock-head"><span>' . esc_html__( 'Nivel', 'toolsbox-registros' ) . '</span></div><div class="tbreg-mock-body"><ul class="tbreg-mock-options">';
+			echo $box( __( 'Principiante', 'toolsbox-registros' ), true, 'radio' ) . $box( __( 'Intermedio', 'toolsbox-registros' ), false, 'radio' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- El cierre escapa el texto.
+			echo '</ul></div></div>';
 		}
 		echo '</div>';
 	}
@@ -1083,6 +1445,46 @@ final class FormEditorPage {
 	}
 
 	/**
+	 * Medida del PDF con barra deslizante y su equivalencia en centímetros.
+	 *
+	 * @param string $key Ajuste del diseño.
+	 * @param string $label Etiqueta visible.
+	 * @param string $help Ayuda breve.
+	 * @param int    $value Valor guardado, en puntos.
+	 * @param int    $min Mínimo.
+	 * @param int    $max Máximo.
+	 * @return void
+	 */
+	private function range_control( string $key, string $label, string $help, int $value, int $min, int $max ): void {
+		$id = 'tbreg-pdf-' . str_replace( '_', '-', $key );
+		echo '<div class="tbreg-control tbreg-range"><label for="' . esc_attr( $id ) . '">' . esc_html( $label ) . '</label>';
+		echo '<span class="tbreg-range-row"><input type="range" id="' . esc_attr( $id ) . '" name="tbreg_settings[pdf][' . esc_attr( $key ) . ']" value="' . esc_attr( (string) $value ) . '" min="' . esc_attr( (string) $min ) . '" max="' . esc_attr( (string) $max ) . '" step="1" aria-describedby="' . esc_attr( $id ) . '-help">';
+		echo '<output for="' . esc_attr( $id ) . '" data-tbreg-range-output>' . esc_html( $value . ' pt' ) . '</output></span>';
+		echo '<span class="description" id="' . esc_attr( $id ) . '-help">' . esc_html( $help ) . '</span></div>';
+	}
+
+	/**
+	 * Alineación como botones con icono.
+	 *
+	 * @param string $key Ajuste del diseño.
+	 * @param string $label Etiqueta visible.
+	 * @param string $value Valor guardado.
+	 * @return void
+	 */
+	private function align_control( string $key, string $label, string $value ): void {
+		$options = array(
+			'left'   => __( 'Izquierda', 'toolsbox-registros' ),
+			'center' => __( 'Centrada', 'toolsbox-registros' ),
+			'right'  => __( 'Derecha', 'toolsbox-registros' ),
+		);
+		echo '<fieldset class="tbreg-control tbreg-align"><legend>' . esc_html( $label ) . '</legend><span class="tbreg-segmented">';
+		foreach ( $options as $option => $text ) {
+			echo '<label class="tbreg-segment"><input type="radio" name="tbreg_settings[pdf][' . esc_attr( $key ) . ']" value="' . esc_attr( $option ) . '"' . checked( $value, $option, false ) . '><span class="dashicons dashicons-editor-align' . esc_attr( $option ) . '" aria-hidden="true"></span> ' . esc_html( $text ) . '</label>';
+		}
+		echo '</span></fieldset>';
+	}
+
+	/**
 	 * Selector del logo desde la biblioteca de medios.
 	 *
 	 * @param int $id Adjunto guardado.
@@ -1104,7 +1506,7 @@ final class FormEditorPage {
 	 * @return void
 	 */
 	private function background_control( int $id ): void {
-		$url = $id > 0 ? wp_get_attachment_image_url( $id, 'thumbnail' ) : false;
+		$url = $id > 0 ? wp_get_attachment_image_url( $id, 'medium' ) : false;
 		echo '<div class="tbreg-control tbreg-pdf-media tbreg-pdf-background"><span>' . esc_html__( 'Membrete personalizado (JPG, PNG o WebP)', 'toolsbox-registros' ) . '</span>';
 		echo '<input type="hidden" name="tbreg_settings[pdf][page_background_id]" value="' . esc_attr( (string) $id ) . '">';
 		echo '<img alt="" src="' . esc_url( (string) $url ) . '"' . ( false === $url ? ' hidden' : '' ) . '>';

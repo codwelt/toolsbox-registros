@@ -128,6 +128,51 @@ final class PdfDesign {
 		return is_wp_error( $normalized ) ? '' : Photo::jpeg( $normalized );
 	}
 	/**
+	 * Calcula dónde termina el membrete superior de un fondo de página.
+	 *
+	 * Busca, en el 40 % superior de la imagen, la última fila con trazos
+	 * oscuros o saturados antes de un espacio en blanco; los tonos claros de una
+	 * marca de agua no cuentan.
+	 *
+	 * @param string $jpeg        Fondo en JPEG.
+	 * @param float  $page_height Alto de la página en puntos.
+	 * @return float Borde inferior del membrete, en puntos desde arriba; 0 si no hay.
+	 */
+	public static function letterhead_bottom( string $jpeg, float $page_height ): float {
+		if ( '' === $jpeg || ! function_exists( 'imagecreatefromstring' ) ) {
+			return 0.0;
+		}
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Un fondo dañado se ignora.
+		$source = @imagecreatefromstring( $jpeg );
+		if ( false === $source ) {
+			return 0.0;
+		}
+		$image = imagescale( $source, 120 );
+		imagedestroy( $source );
+		if ( false === $image ) {
+			return 0.0;
+		}
+		$width  = imagesx( $image );
+		$height = imagesy( $image );
+		$limit  = (int) floor( $height * 0.4 );
+		$gap    = max( 2, (int) ceil( $height * 0.04 ) );
+		$last   = -1;
+		for ( $y = 0; $y < $limit; $y++ ) {
+			$ink = false;
+			for ( $x = 0; $x < $width && ! $ink; $x++ ) {
+				$rgb = imagecolorat( $image, $x, $y );
+				$ink = min( ( $rgb >> 16 ) & 255, ( $rgb >> 8 ) & 255, $rgb & 255 ) < 170;
+			}
+			if ( $ink ) {
+				$last = $y;
+			} elseif ( $last >= 0 && $y - $last >= $gap ) {
+				break;
+			}
+		}
+		imagedestroy( $image );
+		return $last < 0 ? 0.0 : ( $last + 1 ) / $height * $page_height;
+	}
+	/**
 	 * Obtiene el fondo de página incluido en el plugin.
 	 *
 	 * @param string $background Identificador del fondo.

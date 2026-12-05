@@ -31,6 +31,13 @@ final class FormsListTable extends \WP_List_Table {
 	private FormRepository $forms;
 
 	/**
+	 * Formularios e inscritos por estado.
+	 *
+	 * @var array<string,array{forms:int,entries:int}>|null
+	 */
+	private ?array $summary = null;
+
+	/**
 	 * Inicializa la tabla.
 	 *
 	 * @param FormRepository|null $forms Repositorio opcional.
@@ -76,17 +83,70 @@ final class FormsListTable extends \WP_List_Table {
 	}
 
 	/**
+	 * Formularios e inscritos por estado, calculados una sola vez.
+	 *
+	 * @return array<string,array{forms:int,entries:int}>
+	 */
+	public function summary(): array {
+		$this->summary ??= $this->forms->summary();
+		return $this->summary;
+	}
+
+	/**
+	 * Pestañas de estado con su número de formularios.
+	 *
+	 * @return array<string,string>
+	 */
+	protected function get_views(): array {
+		$summary = $this->summary();
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Filtro de lectura.
+		$current = isset( $_GET['status'] ) && is_string( $_GET['status'] ) ? sanitize_key( $_GET['status'] ) : '';
+		$active  = array_sum( array_map( static fn ( array $row ): int => $row['forms'], array_diff_key( $summary, array( 'trash' => true ) ) ) );
+		$views   = array( '' => array( __( 'Todos', 'toolsbox-registros' ), $active ) );
+		foreach ( array(
+			'published' => __( 'Publicados', 'toolsbox-registros' ),
+			'draft'     => __( 'Borradores', 'toolsbox-registros' ),
+			'closed'    => __( 'Cerrados', 'toolsbox-registros' ),
+			'trash'     => __( 'Papelera', 'toolsbox-registros' ),
+		) as $status => $label ) {
+			if ( '' === $current || $status === $current || ! empty( $summary[ $status ]['forms'] ) ) {
+				$views[ $status ] = array( $label, $summary[ $status ]['forms'] ?? 0 );
+			}
+		}
+		$links = array();
+		foreach ( $views as $status => list( $label, $count ) ) {
+			$url                                       = add_query_arg(
+				array_filter(
+					array(
+						'page'   => 'toolsbox-registros',
+						'status' => $status,
+					)
+				),
+				admin_url( 'admin.php' )
+			);
+			$links[ '' === $status ? 'all' : $status ] = sprintf(
+				'<a href="%s"%s>%s <span class="count">(%s)</span></a>',
+				esc_url( $url ),
+				$status === $current ? ' class="current" aria-current="page"' : '',
+				esc_html( $label ),
+				esc_html( number_format_i18n( $count ) )
+			);
+		}
+		return $links;
+	}
+
+	/**
 	 * Define las columnas.
 	 *
 	 * @return array<string,string>
 	 */
 	public function get_columns(): array {
 		return array(
-			'title'     => __( 'Título', 'toolsbox-registros' ),
-			'shortcode' => __( 'Shortcode', 'toolsbox-registros' ),
+			'title'     => __( 'Formulario', 'toolsbox-registros' ),
 			'status'    => __( 'Estado', 'toolsbox-registros' ),
-			'entries'   => __( 'Inscritos / cupo', 'toolsbox-registros' ),
-			'dates'     => __( 'Apertura / cierre', 'toolsbox-registros' ),
+			'entries'   => __( 'Inscritos', 'toolsbox-registros' ),
+			'dates'     => __( 'Periodo de inscripción', 'toolsbox-registros' ),
+			'shortcode' => __( 'Shortcode', 'toolsbox-registros' ),
 		);
 	}
 
@@ -181,7 +241,16 @@ final class FormsListTable extends \WP_List_Table {
 				$actions[ $action ] = '<a href="' . esc_url( $url ) . '">' . esc_html( $details[1] ) . '</a>';
 			}
 		}
-		return '<strong><a class="row-title" href="' . esc_url( $edit ) . '">' . esc_html( $item->get( 'title' ) ) . '</a></strong>' . $this->row_actions( $actions );
+		$meta = array( '#' . $item->id() );
+		if ( '' !== (string) $item->get( 'slug' ) ) {
+			$meta[] = '/' . $item->get( 'slug' );
+		}
+		$updated = strtotime( (string) $item->get( 'updated_at' ) . ' UTC' );
+		if ( false !== $updated && $updated > 0 ) {
+			/* translators: %s: tiempo transcurrido, p. ej. «3 días». */
+			$meta[] = sprintf( __( 'Actualizado hace %s', 'toolsbox-registros' ), human_time_diff( $updated ) );
+		}
+		return '<strong><a class="row-title" href="' . esc_url( $edit ) . '">' . esc_html( $item->get( 'title' ) ) . '</a></strong><span class="tbreg-form-meta">' . esc_html( implode( ' · ', $meta ) ) . '</span>' . $this->row_actions( $actions );
 	}
 
 	/**
@@ -194,17 +263,40 @@ final class FormsListTable extends \WP_List_Table {
 	public function column_default( $item, $column_name ): string {
 		if ( 'shortcode' === $column_name ) {
 			$shortcode = '[toolsbox_registro id="' . $item->id() . '"]';
-			return '<input class="tbreg-shortcode" readonly aria-label="' . esc_attr__( 'Shortcode del formulario', 'toolsbox-registros' ) . '" value="' . esc_attr( $shortcode ) . '"> <button type="button" class="button" data-tbreg-copy="' . esc_attr( $shortcode ) . '">' . esc_html__( 'Copiar', 'toolsbox-registros' ) . '</button>';
+			return '<span class="tbreg-shortcode-chip"><input class="tbreg-shortcode" readonly aria-label="' . esc_attr__( 'Shortcode del formulario', 'toolsbox-registros' ) . '" value="' . esc_attr( $shortcode ) . '"><button type="button" class="button button-small" data-tbreg-copy="' . esc_attr( $shortcode ) . '"><span class="dashicons dashicons-admin-page" aria-hidden="true"></span> ' . esc_html__( 'Copiar', 'toolsbox-registros' ) . '</button></span>';
 		}
 		if ( 'status' === $column_name ) {
-			return esc_html( self::form_statuses()[ $item->get( 'status' ) ] );
+			$status = (string) $item->get( 'status' );
+			return '<span class="tbreg-status-badge" data-status="' . esc_attr( $status ) . '">' . esc_html( self::form_statuses()[ $status ] ?? $status ) . '</span>';
 		}
 		$settings = $item->settings();
 		if ( 'entries' === $column_name ) {
-			return esc_html( $item->get( 'entries_count' ) . ' / ' . ( $settings['capacity'] > 0 ? $settings['capacity'] : __( 'Ilimitado', 'toolsbox-registros' ) ) );
+			$count    = (int) $item->get( 'entries_count' );
+			$capacity = (int) $settings['capacity'];
+			$html     = '<span class="tbreg-entries-count">' . esc_html( number_format_i18n( $count ) ) . '</span>';
+			if ( $capacity <= 0 ) {
+				return $html . '<span class="tbreg-entries-capacity">' . esc_html__( 'Cupo ilimitado', 'toolsbox-registros' ) . '</span>';
+			}
+			$percent = min( 100, (int) round( $count / $capacity * 100 ) );
+			$level   = $percent >= 100 ? 'full' : ( $percent >= 80 ? 'high' : 'ok' );
+			/* translators: %s: cupo máximo. */
+			$html .= '<span class="tbreg-entries-capacity">' . esc_html( sprintf( __( 'de %s cupos', 'toolsbox-registros' ), number_format_i18n( $capacity ) ) ) . '</span>';
+			return $html . '<span class="tbreg-capacity-bar" data-level="' . esc_attr( $level ) . '" role="img" aria-label="' . esc_attr( $percent . ' %' ) . '"><span style="width:' . esc_attr( (string) $percent ) . '%"></span></span>';
 		}
 		if ( 'dates' === $column_name ) {
-			return esc_html( '' !== $settings['opens_at'] ? $settings['opens_at'] : '—' ) . '<br>' . esc_html( '' !== $settings['closes_at'] ? $settings['closes_at'] : '—' );
+			if ( '' === $settings['opens_at'] && '' === $settings['closes_at'] ) {
+				return '<span class="tbreg-dates-empty">' . esc_html__( 'Sin fechas límite', 'toolsbox-registros' ) . '</span>';
+			}
+			$format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
+			$html   = '';
+			foreach ( array(
+				'opens_at'  => __( 'Abre', 'toolsbox-registros' ),
+				'closes_at' => __( 'Cierra', 'toolsbox-registros' ),
+			) as $key => $label ) {
+				$value = '' !== $settings[ $key ] ? mysql2date( $format, $settings[ $key ] ) : '—';
+				$html .= '<span class="tbreg-date-line"><span class="tbreg-date-label">' . esc_html( $label ) . '</span> ' . esc_html( (string) $value ) . '</span>';
+			}
+			return $html;
 		}
 		return '';
 	}
@@ -215,6 +307,10 @@ final class FormsListTable extends \WP_List_Table {
 	 * @return void
 	 */
 	public function no_items(): void {
-		esc_html_e( 'No se encontraron formularios.', 'toolsbox-registros' );
+		echo '<div class="tbreg-forms-empty"><span class="dashicons dashicons-clipboard" aria-hidden="true"></span><p>' . esc_html__( 'No se encontraron formularios.', 'toolsbox-registros' ) . '</p>';
+		if ( current_user_can( 'tbreg_manage_forms' ) ) {
+			echo '<a class="button button-primary" href="' . esc_url( admin_url( 'admin.php?page=toolsbox-registros-edit' ) ) . '">' . esc_html__( 'Crear formulario', 'toolsbox-registros' ) . '</a>';
+		}
+		echo '</div>';
 	}
 }

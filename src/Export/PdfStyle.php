@@ -306,6 +306,90 @@ final class PdfStyle {
 	}
 
 	/**
+	 * Estilos de partida que el editor ofrece como tarjetas.
+	 *
+	 * @return array<string,array{label:string,description:string,values:array<string,mixed>}>
+	 */
+	public static function presets(): array {
+		$rounded = array(
+			'card_radius'          => 10,
+			'section_title_radius' => 4,
+			'photo_radius'         => 10,
+			'checkbox_radius'      => 1.5,
+		);
+		$square  = array(
+			'card_radius'          => 0,
+			'section_title_radius' => 0,
+			'photo_radius'         => 0,
+			'checkbox_radius'      => 0,
+			'input_radius'         => 0,
+			'group_title_radius'   => 0,
+		);
+		return array(
+			'classic'       => array(
+				'label'       => __( 'Clásico', 'toolsbox-registros' ),
+				'description' => __( 'Banda de color en cada sección y línea bajo cada dato.', 'toolsbox-registros' ),
+				'values'      => self::defaults(),
+			),
+			'institutional' => array(
+				'label'       => __( 'Institucional', 'toolsbox-registros' ),
+				'description' => __( 'Títulos en pestaña, esquinas redondeadas, casillas al final y filas alternadas.', 'toolsbox-registros' ),
+				'values'      => self::institutional(),
+			),
+			'minimal'       => array(
+				'label'       => __( 'Minimalista', 'toolsbox-registros' ),
+				'description' => __( 'Sin bandas de color, bordes grises finos y esquinas rectas.', 'toolsbox-registros' ),
+				'values'      => self::normalize(
+					array_merge(
+						self::defaults(),
+						$square,
+						array(
+							'section_header'     => 'none',
+							'card_border_color'  => '#bdbdbd',
+							'card_border_width'  => 0.7,
+							'input_line_color'   => '#9e9e9e',
+							'label_color'        => '#555555',
+							'photo_border_color' => '#bdbdbd',
+						)
+					)
+				),
+			),
+			'modern'        => array(
+				'label'       => __( 'Moderno', 'toolsbox-registros' ),
+				'description' => __( 'Cajas con fondo suave sin borde, datos en recuadro y radios circulares.', 'toolsbox-registros' ),
+				'values'      => self::normalize(
+					array_merge(
+						self::defaults(),
+						$rounded,
+						array(
+							'section_header'        => 'band',
+							'card_border_width'     => 0,
+							'card_background'       => '#f3f5f8',
+							'card_padding_x'        => 14,
+							'card_padding_y'        => 12,
+							'card_gap'              => 16,
+							'group_title_width'     => 'full',
+							'group_title_radius'    => 3,
+							'input_style'           => 'box',
+							'input_background'      => '#ffffff',
+							'input_line_color'      => '#c3c9d2',
+							'input_line_width'      => 0.6,
+							'input_radius'          => 3,
+							'label_bold'            => true,
+							'label_uppercase'       => false,
+							'label_color'           => '#4a5160',
+							'checkbox_border_color' => '#8a94a3',
+							'checkbox_background'   => '#ffffff',
+							'radio_shape'           => 'circle',
+							'option_row_height'     => 19,
+						)
+					)
+				),
+			),
+		);
+	}
+
+	/**
 	 * Valores sin normalizar del preajuste institucional.
 	 *
 	 * @return array<string,mixed>

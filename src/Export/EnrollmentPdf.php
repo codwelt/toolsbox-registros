@@ -95,17 +95,18 @@ final class EnrollmentPdf {
 		if ( 'japanese' === $this->design['page_format'] ) {
 			return ( new CompactEnrollmentPdf() )->build( $form, $entry, $values );
 		}
-		$this->colors = array(
+		$this->colors     = array(
 			'primary' => PdfDesign::rgb( $this->design['primary_color'] ),
 			'accent'  => PdfDesign::rgb( $this->design['accent_color'] ),
 		);
-		$this->logo   = PdfDesign::logo( $this->design['logo_id'] );
+		$this->logo       = PdfDesign::logo( $this->design['logo_id'] );
 		$this->background = PdfDesign::background( $this->design['page_background'], $this->design['page_background_id'] );
-		$this->title  = '' !== $this->design['title'] ? $this->design['title'] : wp_strip_all_tags( get_bloginfo( 'name' ) );
-		$blank        = 0 === (int) ( $entry['id'] ?? 0 );
+		$this->title      = '' !== $this->design['title'] ? $this->design['title'] : wp_strip_all_tags( get_bloginfo( 'name' ) );
+		$blank            = 0 === (int) ( $entry['id'] ?? 0 );
 		$this->header( $form, $entry, $blank );
 		$this->fields( $form, $blank ? array() : $values, $blank );
 		$this->office();
+		$this->information( $form );
 		$this->terms();
 		$this->signatures();
 		return $this->pdf->bytes();
@@ -606,6 +607,43 @@ final class EnrollmentPdf {
 			$this->y += 20;
 		}
 		$this->y += 12;
+	}
+	/**
+	 * Contenidos de «Información para la matrícula» configurados en el formulario.
+	 *
+	 * @param Form $form Formulario.
+	 * @return void
+	 */
+	private function information( Form $form ): void {
+		$settings = $form->settings();
+		foreach (
+			array(
+				__( 'Aspectos logísticos del aprendizaje', 'toolsbox-registros' ) => (string) ( $settings['learning_logistics_html'] ?? '' ),
+				__( 'Condiciones de la matrícula', 'toolsbox-registros' ) => (string) ( $settings['enrollment_conditions_html'] ?? '' ),
+			) as $title => $html
+		) {
+			$lines = PdfRichText::lines( $html );
+			if ( array() === $lines ) {
+				continue;
+			}
+			$this->open_box( $title );
+			foreach ( $lines as $index => $line ) {
+				if ( $line['bold'] && $index > 0 && '' === $line['bullet'] ) {
+					$this->y += 4;
+				}
+				$offset = '' !== $line['bullet'] ? 14 : 0;
+				foreach ( $this->pdf->wrap( $line['text'], self::WIDTH - 20 - $offset, 8.5 ) as $number => $wrapped ) {
+					$this->ensure( 11 );
+					if ( 0 === $number && '' !== trim( $line['bullet'] ) ) {
+						$this->pdf->text( $line['bullet'], self::LEFT + 10, $this->y, 8.5, self::TEXT );
+					}
+					$this->pdf->text( $wrapped, self::LEFT + 10 + $offset, $this->y, 8.5, self::TEXT, $line['bold'] );
+					$this->y += 11;
+				}
+			}
+			$this->y -= 4;
+			$this->close_box();
+		}
 	}
 	/**
 	 * Introducción y condiciones; «## Título» abre una sección y **línea** va en negrita.

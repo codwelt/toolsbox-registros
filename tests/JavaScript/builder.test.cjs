@@ -88,7 +88,7 @@ test('resúmenes se actualizan por etiqueta, ancho, rol y dependencias; separado
 	const { dom, w, d, input } = setup([parent, child, { ...textField, key: 'f_heading', type: 'heading', label: 'Estudiante' }]);
 	assert.equal(d.getElementById('tbreg-fields-count').textContent, '3');
 	const chips = d.querySelector('[data-key="f_parent"] .tbreg-summary-chips').textContent;
-	assert.ok(chips.includes('Obligatorio') && chips.includes('½') && chips.includes('1 opción'));
+	assert.ok(chips.includes('Obligatorio') && chips.includes('Medio ancho') && chips.includes('1 opción'));
 	assert.ok(d.querySelector('[data-key="f_heading"]').classList.contains('tbreg-field-heading'));
 	d.getElementById('tbreg-expand-all').click(); assert.equal(d.querySelectorAll('.tbreg-field-details[open]').length, 3);
 	assert.notEqual(d.getElementById('tbreg-builder-status').textContent, w.tbreg_builder.labels.changed);
@@ -123,9 +123,9 @@ test('Guardar inferior se oculta cuando el principal está visible y reaparece a
 	report([{ isIntersecting: true }]); assert.equal(d.querySelector('.tbreg-mobile-savebar').hidden, true);
 	report([{ isIntersecting: false }]); assert.equal(d.querySelector('.tbreg-mobile-savebar').hidden, false); dom.window.close();
 });
-test('Publicar está fuera de las tres pestañas y el aviso de correo no bloquea', () => {
+test('Publicar está fuera de las cuatro pestañas y el aviso de correo no bloquea', () => {
 	const { dom, w, d, state, input } = setup([textField]);
-	assert.equal(d.querySelectorAll('.tbreg-tabs [role="tab"]').length, 3);
+	assert.equal(d.querySelectorAll('.tbreg-tabs [role="tab"]').length, 4);
 	const status = d.querySelector('[name="tbreg_status"]');
 	assert.equal(d.querySelectorAll('[name="tbreg_status"]').length, 1);
 	for (const tab of d.querySelectorAll('.tbreg-tabs [role="tab"]')) { tab.click(); assert.equal(status.closest('[hidden]'), null); }
@@ -456,7 +456,7 @@ const setting = (d, name) => d.getElementById('tbreg-editor').elements.namedItem
 const notification = (d, name, key) => d.getElementById('tbreg-editor').elements.namedItem('tbreg_settings[' + name + '][' + key + ']');
 test('tarjetas y controles dependientes conservan valores ocultos en el POST', () => {
 	const { dom, w, d, state } = setup(settingsFields, [], settingsHtml); const before = state();
-	assert.deepEqual([...d.querySelectorAll('#tbreg-panel-settings .tbreg-settings-card > h2')].map(n => n.textContent), ['Información del evento', 'Inscripciones', 'Después de inscribirse', 'Comprobante en PDF', 'Privacidad y seguridad']);
+	assert.deepEqual([...d.querySelectorAll('#tbreg-panel-settings .tbreg-settings-card > h2')].map(n => n.textContent), ['Información del evento', 'Información para la matrícula', 'Cupos y fechas', 'Después de inscribirse', 'Privacidad y seguridad']);
 	assert.equal(d.querySelectorAll('#tbreg-panel-notifications .tbreg-settings-card').length, 2);
 	assert.equal(d.getElementById('tbreg-waitlist-options').hidden, true); assert.equal(setting(d, 'waitlist').checked, true);
 	setting(d, 'capacity').value = '25'; setting(d, 'capacity').dispatchEvent(new w.Event('input', { bubbles: true }));
@@ -481,14 +481,42 @@ test('diseño del PDF alterna sus paneles y el selector de logo actualiza el val
 	setting(d, 'pdf_enabled').click();
 	const receipt = d.querySelector('[data-tbreg-dependent="pdf_receipt"]'); const enrollment = d.querySelector('[data-tbreg-dependent="pdf_enrollment"]');
 	assert.equal(receipt.hidden, false); assert.equal(enrollment.hidden, true);
-	setting(d, 'pdf][template').value = 'enrollment'; setting(d, 'pdf][template').dispatchEvent(new w.Event('change', { bubbles: true }));
+	const classic = d.querySelector('[name="tbreg_pdf_kind"][value="classic"]'); classic.checked = true; classic.dispatchEvent(new w.Event('change', { bubbles: true }));
 	assert.equal(receipt.hidden, true); assert.equal(enrollment.hidden, false);
 	selected = { id: 33, url: 'https://wordpress.test/logo.png' };
 	d.querySelector('[data-tbreg-logo="choose"]').click();
 	assert.equal(setting(d, 'pdf][logo_id').value, '33'); assert.equal(d.querySelector('.tbreg-pdf-logo img').hidden, false);
 	d.querySelector('[data-tbreg-logo="remove"]').click();
 	const post = new w.FormData(d.getElementById('tbreg-editor'));
-	assert.equal(post.get('tbreg_settings[pdf][logo_id]'), '0'); assert.equal(post.get('tbreg_settings[pdf][template]'), 'enrollment'); assert.equal(post.get('tbreg_settings[pdf][show_options]'), '1');
+	assert.equal(post.get('tbreg_settings[pdf][logo_id]'), '0'); assert.equal(post.get('tbreg_settings[pdf][template]'), 'enrollment'); assert.equal(post.get('tbreg_settings[pdf][page_format]'), 'letter'); assert.equal(post.get('tbreg_pdf_kind'), 'classic'); assert.equal(post.get('tbreg_settings[pdf][show_options]'), '1');
+	dom.window.close();
+});
+test('estilo de las cajas: tarjetas y ajustes rápidos escriben los estilos reales, marcan su estado y pintan la vista previa', () => {
+	const { dom, w, d } = setup(settingsFields, [], settingsHtml);
+	const style = key => setting(d, 'pdf][style][' + key);
+	const card = name => d.querySelector('[data-tbreg-preset-name="' + name + '"]');
+	const quick = text => [...d.querySelectorAll('[data-tbreg-quick-values]')].find(node => node.textContent === text);
+	d.querySelector('[data-tbreg-preset-name="classic"]').click();
+	assert.equal(card('classic').getAttribute('aria-pressed'), 'true'); assert.equal(card('institutional').getAttribute('aria-pressed'), 'false');
+	assert.equal(quick('Banda').getAttribute('aria-pressed'), 'true'); assert.equal(quick('Suaves').getAttribute('aria-pressed'), 'true');
+	card('institutional').click();
+	assert.equal(style('section_header').value, 'tab'); assert.equal(style('checkbox_position').value, 'after'); assert.equal(style('options_striped').checked, true);
+	assert.equal(card('institutional').getAttribute('aria-pressed'), 'true'); assert.equal(quick('Redondeadas').getAttribute('aria-pressed'), 'true');
+	quick('Solo texto').click(); quick('Rectas').click(); quick('Amplio').click();
+	assert.equal(style('section_header').value, 'none'); assert.equal(style('card_radius').value, '0'); assert.equal(style('checkbox_radius').value, '0'); assert.equal(style('card_padding_x').value, '14');
+	assert.equal(card('institutional').getAttribute('aria-pressed'), 'false');
+	const preview = d.querySelector('.tbreg-style-preview [data-tbreg-mock]');
+	assert.equal(preview.dataset.header, 'none'); assert.equal(preview.dataset.check, 'after'); assert.equal(preview.style.getPropertyValue('--radius'), '0px');
+	const lines = d.querySelector('[data-tbreg-quick-color*="input_line_color"]'); lines.value = '#336699'; lines.dispatchEvent(new w.Event('input', { bubbles: true }));
+	assert.equal(style('input_line_color').value, '#336699'); assert.equal(style('card_border_color').disabled, false); assert.equal(style('card_border_color').value, '#336699');
+	const top = setting(d, 'pdf][top_margin'); top.value = '144'; top.dispatchEvent(new w.Event('input', { bubbles: true }));
+	assert.equal(d.querySelector('output[for="tbreg-pdf-top-margin"]').textContent, '144 pt · 5,1 cm');
+	d.querySelector('[name="tbreg_settings[pdf][title_alignment]"][value="center"]').click();
+	assert.equal(d.querySelector('.tbreg-page-sheet').dataset.titleAlign, 'center');
+	const post = new w.FormData(d.getElementById('tbreg-editor'));
+	assert.equal(post.get('tbreg_settings[pdf][style][section_header]'), 'none'); assert.equal(post.get('tbreg_settings[pdf][style][card_border_color]'), '#336699');
+	assert.equal(post.get('tbreg_settings[pdf][top_margin]'), '144'); assert.equal(post.get('tbreg_settings[pdf][title_alignment]'), 'center');
+	assert.equal([...post.keys()].some(key => !key.startsWith('tbreg') && !key.startsWith('_wp') && key !== 'action'), false);
 	dom.window.close();
 });
 test('acción posterior conserva el borrador de URL al alternar y desactiva su validación al mostrar mensaje', () => {
@@ -608,4 +636,68 @@ test('IDs y relaciones ARIA resuelven después de insertar, duplicar y cambiar v
 		for (const attribute of ['aria-controls', 'aria-labelledby', 'aria-describedby']) for (const id of (node.getAttribute(attribute) || '').split(/\s+/).filter(Boolean)) assert.ok(d.getElementById(id), attribute + ': ' + id);
 	}
 	for (const label of d.querySelectorAll('label[for]')) assert.ok(d.getElementById(label.htmlFor)); dom.window.close();
+});
+test('revisión en vivo: avisa junto al control, en la pestaña y en el panel, y bloquea solo los errores', () => {
+	const { dom, w, d, submit } = setup([textField, { ...textField, key: 'f_twin' }], [], settingsHtml);
+	const review = d.getElementById('tbreg-review'); const R = w.tbreg_builder.labels.review;
+	// Dos campos con la misma etiqueta: aviso en la tarjeta, sin bloquear.
+	assert.equal(review.hidden, false); assert.equal(review.dataset.level, 'warning');
+	assert.equal(d.querySelector('[data-key="f_twin"]').dataset.issue, 'warning');
+	assert.ok(d.querySelector('[data-key="f_twin"] .tbreg-issue-chip'));
+	assert.equal(d.querySelector('[data-key="f_existing"]').dataset.issue, undefined);
+	// Duplicados por correo sin campo de correo: error junto al selector y en la pestaña 2.
+	const duplicates = setting(d, 'prevent_duplicates'); duplicates.value = 'email'; duplicates.dispatchEvent(new w.Event('change', { bubbles: true }));
+	assert.equal(review.dataset.level, 'error');
+	const note = duplicates.closest('.tbreg-control').nextElementSibling;
+	assert.equal(note.className, 'tbreg-issue'); assert.equal(note.textContent, R.duplicatesEmail); assert.equal(duplicates.getAttribute('aria-invalid'), 'true');
+	assert.ok(duplicates.getAttribute('aria-describedby').split(' ').includes(note.id));
+	const badge = d.querySelector('[data-tab="settings"] .tbreg-tab-issues'); assert.equal(badge.hidden, false); assert.equal(badge.dataset.level, 'error');
+	// El panel lleva al problema y el guardado se bloquea.
+	d.querySelector('[data-tab="fields"]').click();
+	[...d.querySelectorAll('.tbreg-review-item')].find(node => node.textContent === R.duplicatesEmail).click();
+	assert.equal(d.getElementById('tbreg-panel-settings').hidden, false); assert.equal(d.activeElement, duplicates);
+	assert.equal(submit(), false); assert.equal(d.getElementById('tbreg-builder-error').hidden, false);
+	// Al corregir desaparecen el mensaje, la marca y el bloqueo.
+	duplicates.value = 'none'; duplicates.dispatchEvent(new w.Event('change', { bubbles: true }));
+	assert.equal(duplicates.hasAttribute('aria-invalid'), false); assert.equal(duplicates.closest('.tbreg-control').nextElementSibling?.className === 'tbreg-issue', false);
+	assert.equal(review.dataset.level, 'warning');
+	// Redirección sin URL válida: error hasta escribir una dirección completa.
+	const redirect = d.querySelector('[name="tbreg_after_submit"][value="redirect"]'); redirect.checked = true; redirect.dispatchEvent(new w.Event('change', { bubbles: true }));
+	const url = setting(d, 'redirect_url'); url.value = 'gracias'; url.dispatchEvent(new w.Event('input', { bubbles: true }));
+	assert.ok([...d.querySelectorAll('.tbreg-review-item')].some(node => node.textContent === R.redirectUrl));
+	url.value = 'https://example.test/gracias'; url.dispatchEvent(new w.Event('input', { bubbles: true }));
+	assert.ok(![...d.querySelectorAll('.tbreg-review-item')].some(node => node.textContent === R.redirectUrl));
+	dom.window.close();
+});
+test('guardar en segundo plano no recarga: conserva pestaña y tarjetas, actualiza la revisión y avisa de errores', async () => {
+	const responses = [];
+	const { dom, w, d, input } = setup([textField], [], settingsHtml, win => {
+		win.tbreg_builder.ajaxUrl = 'https://wordpress.test/wp-admin/admin-ajax.php';
+		win.fetch = async (url, options) => { responses.push({ url, body: options.body }); const next = responses.next; return { json: async () => next }; };
+	});
+	const form = d.getElementById('tbreg-editor'); const labels = w.tbreg_builder.labels;
+	const unload = () => { const event = new w.Event('beforeunload', { cancelable: true }); w.dispatchEvent(event); return event.defaultPrevented; };
+	const card = d.querySelector('[data-key="f_existing"] .tbreg-field-details'); card.open = true;
+	input(d.querySelector('.tbreg-field'), 'label', 'Nombre completo');
+	d.querySelector('[data-tab="pdf"]').click();
+	const saved = JSON.parse(d.getElementById('tbreg-fields-json').value);
+	responses.next = { success: true, data: { message: 'Formulario guardado.', id: 7, revision: 'b'.repeat(64), status: 'published', statusLabel: 'Publicado', slug: 'nombre', fields: saved, used: ['f_existing'], editUrl: 'https://wordpress.test/wp-admin/admin.php?page=toolsbox-registros-edit&id=7' } };
+	const event = new w.Event('submit', { bubbles: true, cancelable: true }); form.dispatchEvent(event);
+	assert.equal(event.defaultPrevented, true, 'El navegador no envía ni recarga');
+	await new Promise(setImmediate); await new Promise(setImmediate);
+	assert.equal(responses.length, 1); assert.equal(responses[0].url, w.tbreg_builder.ajaxUrl); assert.equal(responses[0].body.get('action'), 'tbreg_save_form');
+	assert.equal(form.elements.namedItem('tbreg_revision').value, 'b'.repeat(64)); assert.equal(form.elements.namedItem('tbreg_id').value, '7');
+	assert.equal(d.getElementById('tbreg-panel-pdf').hidden, false, 'Sigue en la misma pestaña');
+	assert.equal(d.querySelector('[data-key="f_existing"] .tbreg-field-details').open, true, 'La tarjeta sigue abierta');
+	assert.equal(d.getElementById('tbreg-builder-status').textContent, labels.savedNow); assert.equal(unload(), false);
+	assert.equal(d.getElementById('tbreg-form-status').textContent, 'Publicado');
+	assert.equal(d.querySelector('[data-tbreg-save]').disabled, false);
+	// Un error del servidor deja todo en pantalla y marca los cambios como pendientes.
+	input(d.querySelector('.tbreg-field'), 'label', 'Otro nombre');
+	responses.next = { success: false, data: { message: 'Otro usuario modificó el formulario.' } };
+	form.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true })); await new Promise(setImmediate); await new Promise(setImmediate);
+	assert.equal(d.getElementById('tbreg-builder-error').hidden, false); assert.match(d.getElementById('tbreg-builder-error').textContent, /Otro usuario/);
+	assert.equal(unload(), true); assert.equal(JSON.parse(d.getElementById('tbreg-fields-json').value)[0].label, 'Otro nombre');
+	assert.equal(d.getElementById('tbreg-toast').dataset.level, 'error');
+	dom.window.close();
 });

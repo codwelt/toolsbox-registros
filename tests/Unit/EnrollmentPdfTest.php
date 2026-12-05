@@ -12,6 +12,7 @@ namespace Codwelt\ToolsBoxRegistros\Tests\Unit;
 use Codwelt\ToolsBoxRegistros\Domain\Form;
 use Codwelt\ToolsBoxRegistros\Export\PdfDesign;
 use Codwelt\ToolsBoxRegistros\Export\PdfDocument;
+use Codwelt\ToolsBoxRegistros\Export\PdfRichText;
 use Codwelt\ToolsBoxRegistros\Export\PdfStyle;
 use Codwelt\ToolsBoxRegistros\Export\RegistrationPdf;
 use PHPUnit\Framework\TestCase;
@@ -167,6 +168,20 @@ final class EnrollmentPdfTest extends TestCase {
 		$this->assertSame( PdfStyle::institutional(), PdfStyle::normalize( PdfStyle::institutional() ) );
 	}
 
+	public function test_style_presets_are_valid_and_distinct(): void {
+		$presets = PdfStyle::presets();
+		$this->assertSame( array( 'classic', 'institutional', 'minimal', 'modern' ), array_keys( $presets ) );
+		$this->assertSame( PdfStyle::defaults(), $presets['classic']['values'] );
+		$this->assertSame( PdfStyle::institutional(), $presets['institutional']['values'] );
+		foreach ( $presets as $preset ) {
+			$this->assertNotSame( '', $preset['label'] );
+			$this->assertSame( $preset['values'], PdfStyle::normalize( $preset['values'] ) );
+		}
+		$this->assertSame( 'none', $presets['minimal']['values']['section_header'] );
+		$this->assertSame( 'box', $presets['modern']['values']['input_style'] );
+		$this->assertCount( 4, array_unique( array_map( static fn ( array $preset ): string => md5( (string) wp_json_encode( $preset['values'] ) ), $presets ) ) );
+	}
+
 	public function test_rejects_invalid_styles(): void {
 		foreach ( array( array( 'card_radius' => 99 ), array( 'card_radius' => 'mucho' ), array( 'section_header' => 'otro' ), array( 'stripe_color' => '' ), array( 'card_border_color' => 'rojo' ), array( 'options_striped' => 'si' ) ) as $style ) {
 			try {
@@ -225,6 +240,90 @@ final class EnrollmentPdfTest extends TestCase {
 		$this->assertLessThan( strpos( $content, 'q 0 1 0 rg' ), strpos( $content, 'q 0 0 0 rg' ) );
 	}
 
+	public function test_rich_text_keeps_paragraphs_headings_and_lists(): void {
+		$lines = PdfRichText::lines( '<h3>Horario</h3><p>Clases el <strong>lunes</strong>&nbsp;8.</p><ul><li>Cuaderno</li></ul><ol><li>Uno</li><li>Dos<br>sigue</li></ol><p><strong>Importante</strong></p><div>En div</div>' );
+		$this->assertSame(
+			array(
+				array( 'text' => 'Horario', 'bold' => true, 'bullet' => '' ),
+				array( 'text' => 'Clases el lunes 8.', 'bold' => false, 'bullet' => '' ),
+				array( 'text' => 'Cuaderno', 'bold' => false, 'bullet' => '•' ),
+				array( 'text' => 'Uno', 'bold' => false, 'bullet' => '1.' ),
+				array( 'text' => 'Dos', 'bold' => false, 'bullet' => '2.' ),
+				array( 'text' => 'sigue', 'bold' => false, 'bullet' => ' ' ),
+				array( 'text' => 'Importante', 'bold' => true, 'bullet' => '' ),
+				array( 'text' => 'En div', 'bold' => false, 'bullet' => '' ),
+			),
+			$lines
+		);
+		$this->assertSame( array(), PdfRichText::lines( '<p>&nbsp;</p>' ) );
+		$this->assertSame( array( 'Título', 'línea' ), array_column( PdfRichText::lines( "## Título\n- línea" ), 'text' ) );
+		$this->assertSame( PdfRichText::signature( PdfRichText::lines( '<p>Hola  mundo</p>' ) ), PdfRichText::signature( PdfRichText::lines( 'hola mundo' ) ) );
+	}
+
+	public function test_both_formats_print_enrollment_information_and_office_lines(): void {
+		$entry = array( 'id' => 0, 'created_at' => '2026-10-21 10:00:00', 'status' => 'confirmed' );
+		foreach ( array( 'japanese', 'letter' ) as $format ) {
+			$count = function ( array $settings, array $pdf ) use ( $format, $entry ): int {
+				$data             = tbreg_test_form_data();
+				$data['settings'] = array_merge( $data['settings'] ?? array(), $settings );
+				$data['settings']['pdf'] = array_merge( array( 'template' => 'enrollment', 'page_format' => $format, 'signatures' => '' ), $pdf );
+				return substr_count( $this->all_content( ( new RegistrationPdf() )->build( Form::fromArray( $data ), $entry, array() ) ), ' Tj ' );
+			};
+			$base = $count( array(), array() );
+			$info = $count(
+				array(
+					'learning_logistics_html'    => '<p>Logística uno</p><p>Logística dos</p>',
+					'enrollment_conditions_html' => '<ul><li>Condición</li></ul>',
+				),
+				array()
+			);
+			// Dos párrafos + una línea con viñeta (viñeta y texto) + dos títulos de caja.
+			$this->assertGreaterThanOrEqual( $base + 6, $info, $format );
+			if ( 'japanese' === $format ) {
+				$this->assertSame( $base + 4, $count( array(), array( 'office_fields' => "Recibo\nValor" ) ), $format );
+				// Un texto repetido en la introducción y las condiciones del PDF se imprime una vez.
+				$this->assertSame( $count( array(), array( 'intro' => 'Igual' ) ), $count( array(), array( 'intro' => 'Igual', 'terms' => 'Igual' ) ) );
+			}
+		}
+	}
+
+	public function test_long_compact_cards_continue_on_the_next_page_below_the_letterhead(): void {
+		$image = imagecreatetruecolor( 612, 792 );
+		imagefill( $image, 0, 0, imagecolorallocate( $image, 255, 255, 255 ) );
+		imagefilledrectangle( $image, 0, 0, 611, 119, imagecolorallocate( $image, 200, 20, 30 ) );
+		imagefilledrectangle( $image, 100, 300, 500, 500, imagecolorallocate( $image, 250, 225, 225 ) );
+		ob_start();
+		imagejpeg( $image, null, 95 );
+		$jpeg = (string) ob_get_clean();
+		imagedestroy( $image );
+		$this->assertEqualsWithDelta( 120.0, PdfDesign::letterhead_bottom( $jpeg, 792 ), 8.0 );
+		$this->assertSame( 0.0, PdfDesign::letterhead_bottom( '', 792 ) );
+		$data             = tbreg_test_form_data();
+		$data['settings']['enrollment_conditions_html'] = str_repeat( '<p>Una condición larga que ocupa espacio en la página del formato impreso.</p>', 140 );
+		$data['settings']['pdf'] = array( 'template' => 'enrollment', 'page_format' => 'japanese' );
+		$pdf = ( new RegistrationPdf() )->build( Form::fromArray( $data ), array( 'id' => 0, 'created_at' => '2026-10-21 10:00:00', 'status' => 'confirmed' ), array() );
+		preg_match( '~/Count (\d+)~', $pdf, $pages );
+		$this->assertGreaterThanOrEqual( 3, (int) $pages[1] );
+		// Cada página vuelve a dibujar la banda de título de la caja que continúa.
+		$this->assertGreaterThanOrEqual( (int) $pages[1], substr_count( $this->all_content( $pdf ), '0.702 0.071 0.122 rg' ) - substr_count( $this->all_content( $this->blank_compact() ), '0.702 0.071 0.122 rg' ) );
+	}
+
+	public function test_compact_prints_fields_placed_before_the_first_heading(): void {
+		$count = function ( array $fields ): int {
+			$data                    = tbreg_test_form_data();
+			$data['fields']          = $fields;
+			$data['settings']['pdf'] = array( 'template' => 'enrollment', 'page_format' => 'japanese', 'signatures' => '' );
+			$entry                   = array( 'id' => 0, 'created_at' => '2026-10-21 10:00:00', 'status' => 'confirmed' );
+			return substr_count( $this->all_content( ( new RegistrationPdf() )->build( Form::fromArray( $data ), $entry, array() ) ), ' Tj ' );
+		};
+		$text    = array( 'key' => 'f_before', 'type' => 'text', 'label' => 'Antes' );
+		$choice  = array( 'key' => 'f_pick', 'type' => 'radio', 'label' => 'Curso', 'options' => array( array( 'value' => 'a', 'label' => 'A' ), array( 'value' => 'b', 'label' => 'B' ) ) );
+		$heading = array( 'key' => 'f_head', 'type' => 'heading', 'label' => 'Sección' );
+		$after   = array( 'key' => 'f_after', 'type' => 'text', 'label' => 'Después' );
+		// Título de caja «Datos de la inscripción», etiqueta del texto, título del grupo y dos opciones.
+		$this->assertGreaterThanOrEqual( $count( array( $heading, $after ) ) + 5, $count( array( $text, $choice, $heading, $after ) ) );
+	}
+
 	public function test_watermark_must_be_boolean(): void {
 		$this->expectException( \InvalidArgumentException::class );
 		PdfDesign::normalize( array( 'watermark' => '1' ) );
@@ -233,6 +332,12 @@ final class EnrollmentPdfTest extends TestCase {
 	/**
 	 * Todos los streams comprimidos que se pueden descomprimir, en orden.
 	 */
+	private function blank_compact(): string {
+		$data                    = tbreg_test_form_data();
+		$data['settings']['pdf'] = array( 'template' => 'enrollment', 'page_format' => 'japanese' );
+		return ( new RegistrationPdf() )->build( Form::fromArray( $data ), array( 'id' => 0, 'created_at' => '2026-10-21 10:00:00', 'status' => 'confirmed' ), array() );
+	}
+
 	private function all_content( string $pdf ): string {
 		preg_match_all( "~<< /Length (\d+) /Filter /FlateDecode>>\nstream\n~", $pdf, $matches, PREG_OFFSET_CAPTURE );
 		$content = '';

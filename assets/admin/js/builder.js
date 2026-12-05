@@ -42,6 +42,7 @@
 	const used = new Set(config.used);
 	let fields = clone(config.fields);
 	let changed = false;
+	let checksReady = false;
 	let submitting = false;
 	let serial = 0;
 	const saveStatus = document.getElementById('tbreg-builder-status');
@@ -147,15 +148,25 @@
 		updatePublishSummary();
 		updateSettingsUI();
 		refreshSummaries();
+		refreshStyleUI();
+		if (checksReady) runChecks();
 	};
 	// Estilos del PDF: un color opcional desactivado hereda; los preajustes rellenan todos los controles.
 	form.querySelectorAll('[data-tbreg-color-toggle]').forEach(toggle => {
 		toggle.addEventListener('change', () => { toggle.closest('.tbreg-style-color').querySelector('input[type="color"]').disabled = !toggle.checked; });
 	});
-	form.querySelectorAll('[data-tbreg-style-preset]').forEach(button => button.addEventListener('click', () => {
-		const preset = JSON.parse(button.dataset.tbregStylePreset);
-		Object.entries(preset).forEach(([key, value]) => {
-			const input = form.elements.namedItem('tbreg_settings[pdf][style][' + key + ']');
+	const styleInput = key => form.elements.namedItem('tbreg_settings[pdf][style][' + key + ']');
+	const styleValue = key => {
+		const input = styleInput(key);
+		if (!input) return undefined;
+		if (input.type === 'checkbox') return input.checked;
+		return input.disabled ? '' : input.value;
+	};
+	const sameStyle = (current, wanted) => typeof wanted === 'boolean' ? current === wanted : typeof wanted === 'number' ? current !== '' && Number(current) === wanted : String(current ?? '').toLowerCase() === String(wanted).toLowerCase();
+	const matchesStyle = values => Object.entries(values).every(([key, value]) => styleInput(key) === null || sameStyle(styleValue(key), value));
+	const applyStyle = values => {
+		Object.entries(values).forEach(([key, value]) => {
+			const input = styleInput(key);
 			if (!input) return;
 			if (input.type === 'checkbox') { input.checked = value === true; return; }
 			const toggle = input.closest('.tbreg-style-color')?.querySelector('[data-tbreg-color-toggle]');
@@ -163,7 +174,82 @@
 			input.value = String(value);
 		});
 		sync();
+	};
+	form.querySelectorAll('[data-tbreg-style-preset]').forEach(button => button.addEventListener('click', () => applyStyle(JSON.parse(button.dataset.tbregStylePreset))));
+	form.querySelectorAll('[data-tbreg-quick-values]').forEach(button => button.addEventListener('click', () => applyStyle(JSON.parse(button.dataset.tbregQuickValues))));
+	form.querySelectorAll('[data-tbreg-quick-color]').forEach(input => input.addEventListener('input', () => {
+		applyStyle(Object.fromEntries(JSON.parse(input.dataset.tbregQuickColor).map(key => [key, input.value])));
 	}));
+	// Vista previa: traduce los estilos del PDF (en puntos) a variables CSS de la maqueta.
+	const pdfColor = name => form.elements.namedItem('tbreg_settings[pdf][' + name + ']')?.value || '#123b5c';
+	const paintMock = (mock, read) => {
+		const pt = Number(mock.classList.contains('tbreg-mock-mini') ? 0.75 : 1.3);
+		const size = key => (Number(read(key)) || 0) * pt + 'px';
+		const accent = pdfColor('accent_color'); const primary = pdfColor('primary_color');
+		const color = (key, fallback) => read(key) || fallback;
+		const mark = color('checkbox_mark_color', primary);
+		const vars = {
+			'--title-bg': color('section_title_background', accent), '--title-color': color('section_title_color', '#ffffff'), '--title-size': size('section_title_size'), '--title-radius': size('section_title_radius'),
+			'--border-color': color('card_border_color', accent), '--border-w': Number(read('card_border_width')) > 0 ? Math.max(1, Number(read('card_border_width')) * pt) + 'px' : '0px', '--radius': size('card_radius'), '--card-bg': color('card_background', 'transparent'),
+			'--pad-x': size('card_padding_x'), '--pad-y': size('card_padding_y'), '--gap': size('card_gap'),
+			'--group-bg': color('group_title_background', accent), '--group-color': color('group_title_color', '#ffffff'), '--group-radius': size('group_title_radius'),
+			'--label-color': color('label_color', '#1a1a1a'), '--label-size': size('label_size'), '--value-color': color('value_color', '#1a1a1a'),
+			'--line-color': color('input_line_color', '#6b6b6b'), '--line-w': Math.max(1, Number(read('input_line_width')) * pt) + 'px', '--input-bg': color('input_background', 'transparent'), '--input-radius': size('input_radius'),
+			'--check-size': size('checkbox_size'), '--check-border': color('checkbox_border_color', '#1a1a1a'), '--check-bw': Math.max(1, Number(read('checkbox_border_width')) * pt) + 'px', '--check-radius': size('checkbox_radius'), '--check-bg': color('checkbox_background', 'transparent'), '--mark': mark,
+			'--radio-border': color('radio_border_color', color('checkbox_border_color', '#1a1a1a')), '--radio-mark': color('radio_mark_color', mark),
+			'--option-color': color('option_text_color', '#1a1a1a'), '--option-size': size('option_size'), '--row-h': size('option_row_height'), '--stripe': color('stripe_color', '#ececec'), '--text-color': color('text_color', '#1a1a1a')
+		};
+		Object.entries(vars).forEach(([name, value]) => mock.style.setProperty(name, value));
+		const titleAlign = form.querySelector('[name="tbreg_settings[pdf][title_alignment]"]:checked')?.value || 'left';
+		Object.assign(mock.dataset, {
+			header: read('section_header'), input: read('input_style'), check: read('checkbox_position'), radio: read('radio_shape'), striped: String(read('options_striped') === true),
+			groupWidth: read('group_title_width'), groupAlign: read('group_title_alignment') === 'inherit' ? titleAlign : read('group_title_alignment'), titleAlign,
+			titleUpper: String(read('section_title_uppercase') === true), labelUpper: String(read('label_uppercase') === true), labelBold: String(read('label_bold') === true)
+		});
+	};
+	const pageDiagram = form.querySelector('[data-tbreg-page]');
+	const refreshPage = () => {
+		form.querySelectorAll('[data-tbreg-range-output]').forEach(output => {
+			const points = Number(document.getElementById(output.getAttribute('for'))?.value || 0);
+			output.textContent = points + ' pt · ' + (points / 72 * 2.54).toFixed(1).replace('.', ',') + ' cm';
+		});
+		if (!pageDiagram) return;
+		const sheet = pageDiagram.querySelector('.tbreg-page-sheet'); const scale = 1 / 3; // La hoja mide 264 px de alto (792 pt).
+		const number = name => Number(form.elements.namedItem('tbreg_settings[pdf][' + name + ']')?.value || 0);
+		const background = form.elements.namedItem('tbreg_settings[pdf][page_background]')?.value || 'none';
+		const image = pageDiagram.querySelector('img'); const custom = form.querySelector('.tbreg-pdf-background img');
+		const source = background === 'codwelt' ? pageDiagram.dataset.codwelt : background === 'custom' && custom && !custom.hidden ? custom.getAttribute('src') : '';
+		if (source) { if (image.getAttribute('src') !== source) image.src = source; image.hidden = false; } else { image.hidden = true; image.removeAttribute('src'); }
+		const align = name => form.querySelector('[name="tbreg_settings[pdf][' + name + ']"]:checked')?.value || 'left';
+		sheet.style.setProperty('--band', background === 'none' ? pdfColor('primary_color') : 'transparent');
+		sheet.style.setProperty('--top', number('top_margin') * scale + 'px');
+		sheet.style.setProperty('--bottom', number('bottom_margin') * scale + 'px');
+		sheet.style.setProperty('--row', Math.max(2, number('field_padding') * scale) + 'px');
+		sheet.dataset.textAlign = align('text_alignment'); sheet.dataset.titleAlign = align('title_alignment');
+	};
+	const refreshStyleUI = () => {
+		form.querySelectorAll('[data-tbreg-quick]').forEach(group => {
+			let found = false;
+			group.querySelectorAll('[data-tbreg-quick-values]').forEach(button => {
+				const on = !found && matchesStyle(JSON.parse(button.dataset.tbregQuickValues)); found = found || on;
+				button.setAttribute('aria-pressed', String(on));
+			});
+			group.closest('.tbreg-quick-row').classList.toggle('is-custom', !found);
+		});
+		form.querySelectorAll('[data-tbreg-quick-color]').forEach(input => {
+			if (document.activeElement === input) return;
+			const value = JSON.parse(input.dataset.tbregQuickColor).map(styleValue).find(item => item);
+			if (/^#[0-9a-f]{6}$/i.test(value || '')) input.value = value;
+		});
+		form.querySelectorAll('[data-tbreg-style-preset]').forEach(button => {
+			const preset = JSON.parse(button.dataset.tbregStylePreset);
+			button.setAttribute('aria-pressed', String(matchesStyle(preset)));
+			const mock = button.querySelector('[data-tbreg-mock]');
+			if (mock) paintMock(mock, key => preset[key]);
+		});
+		form.querySelectorAll('.tbreg-style-preview [data-tbreg-mock]').forEach(mock => paintMock(mock, styleValue));
+		refreshPage();
+	};
 	const logo = form.querySelector('.tbreg-pdf-logo');
 	if (logo) {
 		const input = logo.querySelector('input'); const preview = logo.querySelector('img'); const remove = logo.querySelector('[data-tbreg-logo="remove"]');
@@ -185,11 +271,18 @@
 		background.querySelector('[data-tbreg-background="choose"]').addEventListener('click', () => {
 			if (!window.wp || !window.wp.media) return;
 			frame = frame || window.wp.media({ title: labels.backgroundTitle, button: { text: labels.backgroundButton }, library: { type: ['image/jpeg', 'image/png', 'image/webp'] }, multiple: false });
-			frame.off('select').on('select', () => { const image = frame.state().get('selection').first().toJSON(); const select = form.elements['tbreg_settings[pdf][page_background]']; if (select) select.value = 'custom'; setBackground(image.id, image.sizes?.thumbnail?.url || image.url); });
+			frame.off('select').on('select', () => { const image = frame.state().get('selection').first().toJSON(); const select = form.elements['tbreg_settings[pdf][page_background]']; if (select) select.value = 'custom'; setBackground(image.id, image.sizes?.medium?.url || image.url); });
 			frame.open();
 		});
 		remove.addEventListener('click', () => setBackground(0, ''));
 	}
+	// Las tarjetas de tipo de PDF fijan la plantilla y el formato de página que se guardan.
+	const pdfKinds = { receipt: ['receipt', 'letter'], classic: ['enrollment', 'letter'], sections: ['enrollment', 'japanese'] };
+	form.querySelectorAll('[name="tbreg_pdf_kind"]').forEach(radio => radio.addEventListener('change', () => {
+		const pair = pdfKinds[radio.value]; if (!pair || !radio.checked) return;
+		form.elements.namedItem('tbreg_settings[pdf][template]').value = pair[0];
+		form.elements.namedItem('tbreg_settings[pdf][page_format]').value = pair[1];
+	}));
 	const changedControl = event => { if (!event.target.closest('[data-tbreg-ui]')) sync(); };
 	form.addEventListener('input', changedControl);
 	form.addEventListener('change', changedControl);
@@ -627,7 +720,7 @@
 			const chip = text => chips.append(el('span', text, 'tbreg-type-badge'));
 			chip(config.types[field.type]);
 			if (field.required) chip(labels.required);
-			const width = el('span', field.width === 'half' ? '½' : field.width === 'third' ? '⅓' : labels.full, 'tbreg-type-badge');
+			const width = el('span', labels[field.width || 'full'] || labels.full, 'tbreg-type-badge');
 			width.setAttribute('aria-label', labels.width + ': ' + labels[field.width || 'full']); chips.append(width);
 			if (field.role === 'email') chip(labels.emailPrincipal);
 			if (field.role === 'document') chip(labels.docPrincipal);
@@ -798,9 +891,9 @@
 	};
 	document.getElementById('tbreg-apply-template').addEventListener('click', () => applyTemplate(document.getElementById('tbreg-template').value));
 	form.querySelectorAll('[data-tbreg-template]').forEach(node => node.addEventListener('click', () => applyTemplate(node.dataset.tbregTemplate)));
-	const invalidField = () => {
-		const keys = new Set(); const roles = new Set();
-		return fields.find(field => {
+	// Primer problema de un campo, con el mismo texto que bloquea el guardado.
+	const problemFor = (field, keys, roles) => {
+		{
 			const name = field.label?.trim() || field.key || labels.unknownField || labels.field;
 			const error = message => ({ field, message: labels.invalidField.replace('%1$s', name).replace('%2$s', message) });
 			if (!/^[a-z0-9_]{3,64}$/.test(field.key) || keys.has(field.key)) return error(labels.invalidKey);
@@ -833,8 +926,223 @@
 				if (v[min] !== null && v[min] !== undefined && v[max] !== null && v[max] !== undefined && v[min] > v[max]) return error(labels.reversedLimit);
 			}
 			return false;
-		});
+		}
 	};
+	const invalidField = () => {
+		const keys = new Set(); const roles = new Set();
+		for (const field of fields) { const problem = problemFor(field, keys, roles); if (problem) return problem; }
+		return undefined;
+	};
+	// Revisión en vivo: errores (bloquean el guardado) y avisos, junto al control y en el panel lateral.
+	const R = labels.review || {};
+	const CJK = /[぀-ヿ㐀-鿿가-힯豈-﫿]/;
+	const reviewBox = document.getElementById('tbreg-review');
+	function collectIssues() {
+		const issues = [];
+		const add = (level, message, target = {}) => issues.push({ level, message, ...target });
+		const setting = name => form.elements.namedItem('tbreg_settings[' + name + ']');
+		const value = name => String(setting(name)?.value ?? '').trim();
+		const checked = name => Boolean(setting(name)?.checked);
+		const status = form.elements.namedItem('tbreg_status')?.value;
+		const published = status === 'published';
+		const active = fields.filter(field => !field.archived);
+		const inputs = active.filter(field => field.type !== 'heading');
+		const hasRole = role => active.some(field => field.role === role);
+		const pdfOn = checked('pdf_enabled');
+		const pdfTemplate = form.elements.namedItem('tbreg_settings[pdf][template]')?.value;
+		// Nombre del formulario.
+		const title = document.getElementById('tbreg-title');
+		if (title && !title.value.trim()) add('error', R.titleEmpty, { control: title, native: true });
+		// Campos.
+		const keys = new Set(); const roles = new Set();
+		fields.forEach(field => { const problem = problemFor(field, keys, roles); if (problem) add('error', problem.message, { field: field.key }); });
+		if (!inputs.length) add(published ? 'error' : 'warning', published ? R.noFieldsPublished : R.noFields, { control: document.getElementById('tbreg-add-field'), tab: 'fields' });
+		const seen = new Map();
+		inputs.forEach(field => {
+			const label = (field.label || '').trim().toLowerCase();
+			if (label && seen.has(label)) add('warning', R.duplicateLabel.replace('%s', field.label.trim()), { field: field.key });
+			else if (label) seen.set(label, field.key);
+			if (pdfOn && [field.label, ...(field.options || []).map(option => option.label)].some(text => CJK.test(text || ''))) add('warning', R.cjk.replace('%s', field.label), { field: field.key });
+		});
+		active.forEach((field, index) => {
+			const next = active[index + 1];
+			if (field.type === 'heading' && (!next || next.type === 'heading')) add('warning', R.emptyHeading.replace('%s', field.label || ''), { field: field.key });
+		});
+		if (published && !hasRole('email')) add('warning', R.noEmail, { tab: 'fields', control: document.getElementById('tbreg-add-field') });
+		// Cupos y fechas.
+		const capacity = setting('capacity');
+		if (capacity && value('capacity') !== '' && !/^\d+$/.test(value('capacity'))) add('error', R.capacity, { control: capacity });
+		const entries = Number(document.getElementById('tbreg-capacity-progress')?.dataset.count || 0);
+		if (published && /^\d+$/.test(value('capacity')) && Number(value('capacity')) > 0 && entries >= Number(value('capacity')) && !checked('waitlist')) add('warning', R.capacityFull, { control: capacity });
+		const opens = value('opens_at'); const closes = value('closes_at');
+		if (opens && closes && opens > closes) add('error', R.datesReversed, { control: setting('closes_at') });
+		else if (published && closes && new Date(closes) < new Date()) add('warning', R.closedPast, { control: setting('closes_at') });
+		const starts = value('event][starts_at'); const ends = value('event][ends_at');
+		if (starts && ends && starts > ends) add('error', R.eventReversed, { control: setting('event][ends_at') });
+		// Después de inscribirse.
+		const mode = form.querySelector('[name="tbreg_after_submit"]:checked')?.value;
+		if (mode === 'redirect' && !/^https?:\/\/[^\s/]+\.[^\s]+/i.test(value('redirect_url'))) add('error', R.redirectUrl, { control: setting('redirect_url') });
+		if (mode !== 'redirect' && setting('success_message') && !value('success_message')) add('warning', R.successEmpty, { control: setting('success_message') });
+		const duplicates = value('prevent_duplicates');
+		if (duplicates === 'email' && !hasRole('email')) add('error', R.duplicatesEmail, { control: setting('prevent_duplicates') });
+		if (duplicates === 'document' && !hasRole('document')) add('error', R.duplicatesDoc, { control: setting('prevent_duplicates') });
+		// Comprobante PDF.
+		if (pdfOn) {
+			if (!inputs.length) add('warning', R.pdfNoFields, { control: setting('pdf_enabled') });
+			if (value('pdf][page_background') === 'custom' && !Number(value('pdf][page_background_id'))) add('error', R.backgroundMissing, { control: form.querySelector('.tbreg-pdf-background') || setting('pdf][page_background') });
+			if (pdfTemplate === 'enrollment' && checked('pdf][watermark') && !Number(value('pdf][logo_id'))) add('warning', R.watermarkNoLogo, { control: setting('pdf][watermark') });
+			for (const [name, min, max] of [['top_margin', 0, 200], ['bottom_margin', 0, 200], ['field_padding', 8, 60]]) {
+				const raw = value('pdf][' + name);
+				if (setting('pdf][' + name) && (!/^\d+$/.test(raw) || Number(raw) < min || Number(raw) > max)) add('error', R.pdfNumber, { control: setting('pdf][' + name) });
+			}
+			if (pdfTemplate === 'enrollment') for (const name of ['title', 'subtitle']) if (CJK.test(value('pdf][' + name))) add('warning', R.cjk.replace('%s', value('pdf][' + name).split('\n')[0]), { control: setting('pdf][' + name) });
+		}
+		// Correos.
+		if (checked('notify_admin][enabled')) {
+			const recipients = value('notify_admin][to');
+			if (!recipients) add('warning', R.recipientsEmpty, { control: setting('notify_admin][to') });
+			else if (recipients.split(',').some(item => !/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(item.trim()))) add('error', R.recipientsInvalid, { control: setting('notify_admin][to') });
+			if (!value('notify_admin][subject')) add('warning', R.subjectEmpty, { control: setting('notify_admin][subject') });
+		}
+		if (checked('confirm_attendee][enabled')) {
+			if (!hasRole('email')) add('warning', R.attendeeNoEmail, { control: setting('confirm_attendee][enabled') });
+			if (!value('confirm_attendee][subject')) add('warning', R.subjectEmpty, { control: setting('confirm_attendee][subject') });
+		}
+		issues.forEach(issue => {
+			if (!issue.tab && issue.field) issue.tab = 'fields';
+			if (!issue.tab && issue.control) issue.tab = issue.control.closest('[role="tabpanel"]')?.id.replace('tbreg-panel-', '') || '';
+		});
+		return issues.sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1));
+	}
+	const goToIssue = issue => {
+		if (issue.field) { activateTab('fields'); render(issue.field); return; }
+		if (issue.tab) activateTab(issue.tab);
+		const control = issue.control; if (!control) return;
+		for (let node = control.closest('details'); node; node = node.parentElement?.closest('details')) node.open = true;
+		control.scrollIntoView({ block: 'center' });
+		const focusable = control.matches('input, select, textarea, button') ? control : control.querySelector('input:not([type="hidden"]), select, textarea, button');
+		if (focusable) focusable.focus();
+	};
+	let reviewSerial = 0;
+	function runChecks() {
+		const issues = collectIssues();
+		// Limpia las marcas anteriores.
+		form.querySelectorAll('.tbreg-issue, .tbreg-issue-chip, .tbreg-field-issues').forEach(node => node.remove());
+		form.querySelectorAll('[data-tbreg-flagged]').forEach(node => {
+			node.removeAttribute('aria-invalid'); node.removeAttribute('data-tbreg-flagged');
+			if (node.dataset.tbregDescribedby) node.setAttribute('aria-describedby', node.dataset.tbregDescribedby); else node.removeAttribute('aria-describedby');
+			delete node.dataset.tbregDescribedby;
+		});
+		list.querySelectorAll('.tbreg-field[data-issue]').forEach(node => node.removeAttribute('data-issue'));
+		// Mensaje junto a cada control de configuración.
+		issues.filter(issue => issue.control && !issue.field).forEach(issue => {
+			const host = issue.control.closest('.tbreg-control') || issue.control;
+			const note = el('p', issue.message, 'tbreg-issue'); note.dataset.level = issue.level; note.id = 'tbreg-issue-' + (++reviewSerial);
+			host.after(note);
+			const input = issue.control.matches('input, select, textarea') ? issue.control : null;
+			if (input && !input.dataset.tbregFlagged) {
+				input.dataset.tbregFlagged = '1';
+				if (input.hasAttribute('aria-describedby')) input.dataset.tbregDescribedby = input.getAttribute('aria-describedby');
+				if (issue.level === 'error') input.setAttribute('aria-invalid', 'true');
+			}
+			if (input) input.setAttribute('aria-describedby', ((input.getAttribute('aria-describedby') || '') + ' ' + note.id).trim());
+		});
+		// Marca y detalle en las tarjetas de los campos.
+		const byField = new Map();
+		issues.filter(issue => issue.field).forEach(issue => { if (!byField.has(issue.field)) byField.set(issue.field, []); byField.get(issue.field).push(issue); });
+		byField.forEach((found, key) => {
+			const item = [...list.children].find(node => node.dataset.key === key); if (!item) return;
+			const level = found.some(issue => issue.level === 'error') ? 'error' : 'warning';
+			item.dataset.issue = level;
+			const chip = el('span', level === 'error' ? R.error : R.warning, 'tbreg-issue-chip'); chip.dataset.level = level;
+			item.querySelector('.tbreg-summary-chips')?.prepend(chip);
+			const box = el('div', undefined, 'tbreg-field-issues');
+			found.forEach(issue => { const line = el('p', issue.message, 'tbreg-issue'); line.dataset.level = issue.level; box.append(line); });
+			item.querySelector('.tbreg-field-body')?.prepend(box);
+		});
+		// Contador en cada pestaña.
+		form.querySelectorAll('.tbreg-tabs [role="tab"]').forEach(tab => {
+			const found = issues.filter(issue => issue.tab === tab.dataset.tab); const badge = tab.querySelector('.tbreg-tab-issues'); if (!badge) return;
+			badge.hidden = !found.length; badge.textContent = found.length ? String(found.length) : '';
+			badge.dataset.level = found.some(issue => issue.level === 'error') ? 'error' : 'warning';
+		});
+		// Resumen lateral.
+		if (!reviewBox) return issues;
+		const errors = issues.filter(issue => issue.level === 'error').length; const warnings = issues.length - errors;
+		reviewBox.hidden = false; reviewBox.dataset.level = errors ? 'error' : warnings ? 'warning' : 'ok';
+		const warningText = warnings === 1 ? R.warningOne : R.warningMany.replace('%s', warnings);
+		const text = errors ? R.summary.replace('%1$s', errors).replace('%2$s', warningText) : warnings ? R.onlyWarnings.replace('%s', warningText) : R.allGood;
+		const statusNode = document.getElementById('tbreg-review-status'); if (statusNode.textContent !== text) statusNode.textContent = text;
+		const reviewList = document.getElementById('tbreg-review-list'); reviewList.replaceChildren();
+		issues.slice(0, 8).forEach(issue => {
+			const item = el('li'); const link = button(issue.message, () => goToIssue(issue), 'tbreg-review-item'); link.dataset.level = issue.level; item.append(link); reviewList.append(item);
+		});
+		if (issues.length > 8) reviewList.append(el('li', R.more.replace('%s', issues.length - 8), 'tbreg-review-more'));
+		return issues;
+	}
+	// Aviso flotante breve tras guardar.
+	const toast = (text, level = 'success') => {
+		let node = document.getElementById('tbreg-toast');
+		if (!node) { node = el('div', undefined, 'tbreg-toast'); node.id = 'tbreg-toast'; node.setAttribute('role', 'status'); node.setAttribute('aria-live', 'polite'); document.body.append(node); }
+		node.textContent = text; node.dataset.level = level; node.hidden = false;
+		clearTimeout(toast.timer); toast.timer = setTimeout(() => { node.hidden = true; }, level === 'success' ? 3000 : 7000);
+	};
+	// Representación estable para comparar campos sin depender del orden de claves ni de marcas internas.
+	const canonical = value => JSON.stringify(value, (key, item) => (key === 'auto' ? undefined : item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.keys(item).sort().map(name => [name, item[name]])) : item));
+	let editVersion = 0;
+	form.addEventListener('input', () => { if (submitting) editVersion++; }, true);
+	form.addEventListener('change', () => { if (submitting) editVersion++; }, true);
+	async function saveInBackground() {
+		if (window.tinymce && window.tinymce.triggerSave) window.tinymce.triggerSave();
+		const body = new FormData(form);
+		const startedAt = editVersion;
+		submitting = true; showSaveStatus(labels.saving);
+		saveButtons.forEach(node => { node.disabled = true; });
+		let result = null;
+		try {
+			const response = await window.fetch(config.ajaxUrl, { method: 'POST', body, credentials: 'same-origin' });
+			result = await response.json().catch(() => null);
+		} catch (failure) {
+			result = undefined;
+		}
+		submitting = false;
+		saveButtons.forEach(node => { node.disabled = false; });
+		const error = document.getElementById('tbreg-builder-error');
+		if (!result || !result.success) {
+			const message = result && result.data && result.data.message ? labels.saveFailed + ' ' + result.data.message : labels.saveOffline;
+			changed = true; showSaveStatus(labels.changed);
+			error.hidden = false; error.querySelector('p').textContent = message;
+			error.scrollIntoView({ block: 'nearest' }); toast(message, 'error');
+			return;
+		}
+		const data = result.data;
+		const wasNew = form.elements.namedItem('tbreg_id').value === '0';
+		form.elements.namedItem('tbreg_id').value = String(data.id);
+		form.elements.namedItem('tbreg_revision').value = data.revision;
+		used.clear(); (data.used || []).forEach(key => used.add(key));
+		const badge = document.getElementById('tbreg-form-status');
+		if (badge) { badge.textContent = data.statusLabel; badge.dataset.status = data.status; }
+		const slugInput = document.getElementById('tbreg-slug'); const slugSummary = document.getElementById('tbreg-slug-summary');
+		if (slugInput && data.slug) { slugInput.value = data.slug; if (slugSummary) slugSummary.textContent = data.slug; }
+		if (wasNew) {
+			if (window.history && window.history.replaceState) window.history.replaceState(null, '', data.editUrl);
+			const pending = [...form.querySelectorAll('.tbreg-embed-info > p')][0];
+			if (pending) pending.textContent = labels.created.replace('%s', '[toolsbox_registro id="' + data.id + '"]');
+		}
+		error.hidden = true;
+		if (editVersion === startedAt) {
+			// El servidor puede completar valores (por ejemplo, de opciones nuevas): se adoptan solo si cambiaron.
+			if (canonical(data.fields) !== canonical(fields)) {
+				const activeKey = document.activeElement?.closest('.tbreg-field')?.dataset.key;
+				fields = data.fields; render(activeKey, undefined, Boolean(activeKey));
+			}
+			changed = false; showSaveStatus(labels.savedNow);
+		} else {
+			changed = true; showSaveStatus(labels.changed);
+		}
+		runChecks();
+		toast(data.message);
+	}
 	form.addEventListener('submit', event => {
 		if (submitting) { event.preventDefault(); return; }
 		sync(false);
@@ -844,7 +1152,19 @@
 			event.preventDefault(); error.hidden = false; error.querySelector('p').textContent = invalid.message || labels.invalid;
 			activateTab('fields'); render(invalid.field.key); error.scrollIntoView({ block: 'nearest' }); return;
 		}
+		// El nombre vacío lo detiene ya la validación nativa (required) del navegador.
+		const blocking = runChecks().filter(issue => issue.level === 'error' && !issue.native);
+		if (blocking.length) {
+			event.preventDefault(); error.hidden = false; error.querySelector('p').textContent = R.blocked.replace('%s', blocking.length);
+			goToIssue(blocking[0]); return;
+		}
 		error.hidden = true;
+		// Con fetch se guarda en segundo plano: la página no se recarga y se conservan pestaña, scroll y tarjetas abiertas.
+		if (window.fetch && config.ajaxUrl) {
+			event.preventDefault();
+			saveInBackground();
+			return;
+		}
 		// Espera a otros validadores antes de quitar la protección al salir.
 		queueMicrotask(() => {
 			if (event.defaultPrevented) return;
@@ -853,6 +1173,7 @@
 		});
 	});
 	fields.forEach(normalize);
+	checksReady = true;
 	render();
 	showSaveStatus(savedStatus);
 	updatePublishSummary();

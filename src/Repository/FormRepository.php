@@ -285,6 +285,22 @@ final class FormRepository extends Repository {
 	}
 
 	/**
+	 * Formularios e inscritos agrupados por estado, para el resumen del listado.
+	 *
+	 * @return array<string,array{forms:int,entries:int}>
+	 */
+	public function summary(): array {
+		$result = array();
+		foreach ( $this->rows( 'SELECT status, COUNT(*) AS forms, COALESCE(SUM(entries_count), 0) AS entries FROM ' . $this->table( 'forms' ) . ' WHERE id > %d GROUP BY status', array( 0 ) ) as $row ) {
+			$result[ (string) $row['status'] ] = array(
+				'forms'   => (int) $row['forms'],
+				'entries' => (int) $row['entries'],
+			);
+		}
+		return $result;
+	}
+
+	/**
 	 * Devuelve los identificadores de campos con datos históricos.
 	 *
 	 * @param int $id Formulario.
