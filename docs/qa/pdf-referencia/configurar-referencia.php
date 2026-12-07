@@ -119,6 +119,7 @@ $option = static fn ( string $value, string $label ): array => array(
 );
 
 $font_ids = array();
+$failed   = false;
 $form     = null;
 
 try {
@@ -352,6 +353,12 @@ try {
 	if ( ! empty( $upload['error'] ) || ! wp_mkdir_p( $upload['basedir'] . '/tbreg-qa' ) ) {
 		throw new RuntimeException( 'No se pudo preparar el directorio temporal de fuentes.' );
 	}
+	// Fuentes de ejecuciones anteriores del script: se reemplazan por las nuevas.
+	foreach ( get_children( array( 'post_parent' => $form->id(), 'post_type' => 'attachment' ) ) as $old ) {
+		if ( str_starts_with( (string) $old->post_title, 'TBREG QA ' ) ) {
+			wp_delete_attachment( (int) $old->ID, true );
+		}
+	}
 	foreach ( array(
 		'serif' => $serif,
 		'cjk'   => $cjk,
@@ -471,8 +478,10 @@ try {
 } catch ( Throwable $exception ) {
 	fwrite( STDERR, "ERROR: {$exception->getMessage()}\n" );
 	$exit_code = 1;
+	$failed    = true;
 } finally {
-	foreach ( $font_ids as $font ) {
+	// Las fuentes quedan guardadas en el formulario: solo se borran si el script falló.
+	foreach ( $failed ? $font_ids : array() as $font ) {
 		if ( isset( $font['id'] ) ) {
 			wp_delete_attachment( (int) $font['id'], true );
 		}

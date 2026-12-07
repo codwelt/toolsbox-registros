@@ -217,8 +217,8 @@ final class CompactEnrollmentPdf {
 		$this->section_font        = null === $section_font ? 'F1' : $this->pdf->add_font( $section_font, $this->title_font );
 		$subtitle_font             = PdfDesign::font( (int) ( $this->design['subtitle_font_id'] ?? 0 ) );
 		$this->subtitle_font       = null === $subtitle_font ? $this->title_font : $this->pdf->add_font( $subtitle_font, $this->title_font );
-		$this->header_label        = new PdfHeaderLabel( $this->pdf, $form, $this->design, $values, $this->title_font );
-		$this->values_for_header   = $values;
+		$this->values_for_header   = PdfHeaderLabel::values( $entry, $values );
+		$this->header_label        = new PdfHeaderLabel( $this->pdf, $form, $this->design, $this->values_for_header, $this->title_font );
 		$this->background          = PdfDesign::background( $this->design['page_background'], $this->design['page_background_id'] );
 		$this->letterhead          = PdfDesign::letterhead_bottom( $this->background, $this->page_height );
 		$this->printed_information = array();
@@ -394,7 +394,8 @@ final class CompactEnrollmentPdf {
 		$text_size = $this->num( 'text_size' );
 		$title     = '' !== trim( (string) $this->design['title'] ) ? (string) $this->design['title'] : __( 'Formato de inscripción y matrícula', 'toolsbox-registros' );
 		$title     = $this->resolve_header_variables( $title, $form, $this->values_for_header );
-		$subtitle  = '' !== trim( (string) $this->design['subtitle'] ) ? (string) $this->design['subtitle'] : (string) $form->get( 'title' );
+		$show_name = (bool) ( $this->design['show_form_title'] ?? true );
+		$subtitle  = '' !== trim( (string) $this->design['subtitle'] ) ? (string) $this->design['subtitle'] : ( $show_name ? (string) $form->get( 'title' ) : '' );
 		$subtitle  = $this->resolve_header_variables( $subtitle, $form, $this->values_for_header );
 		$available = $this->content_width;
 		if ( 'none' !== $this->design['page_background'] || '' !== $this->logo ) {
@@ -797,7 +798,7 @@ final class CompactEnrollmentPdf {
 		$x = $this->inner_left() + $this->base_inner_width() - 74;
 		$this->pdf->rounded_outline( $x, $this->y, 64, 76, $this->num( 'photo_radius' ), $this->colors['photo_border'], 0.8 );
 		if ( '' !== $photo ) {
-			$this->pdf->photo( $photo, $x + 3, $this->y + 3, 58, 70 );
+			$this->pdf->photo_cover( $photo, $x + 3, $this->y + 3, 58, 70, max( 0.0, $this->num( 'photo_radius' ) - 3 ) );
 		} else {
 			$this->aligned_text( __( 'Foto', 'toolsbox-registros' ), $x, 64, $this->y + 41, $this->num( 'text_size' ), $this->colors['muted'], false, false, 'center' );
 		}

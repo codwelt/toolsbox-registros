@@ -65,7 +65,7 @@ final class RegistrationPdf {
 			if ( 'photo' === $field->get( 'type' ) ) {
 				$jpeg = Photo::jpeg( (string) ( $values[ $field->key() ] ?? '' ) );
 				if ( '' !== $jpeg ) {
-					$pdf->photo( $jpeg, 441, 151, 124, 125 );
+					$pdf->photo_cover( $jpeg, 441, 151, 124, 125 );
 					$has_photo = true;
 					break; }
 			}

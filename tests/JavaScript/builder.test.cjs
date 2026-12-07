@@ -562,6 +562,8 @@ test('nombre del curso en el encabezado: elige campo, equivalencias por opción,
 	const map = setting(d, 'pdf][header_map'); map.value = 'medellín = Medellín 日本語'; map.dispatchEvent(new w.Event('input', { bubbles: true }));
 	tryWith.value = tryWith.options[1].value; tryWith.dispatchEvent(new w.Event('change', { bubbles: true }));
 	assert.equal(sample.textContent, 'MEDELLÍN 日本語');
+	const sampleLink = d.querySelector('.tbreg-pdf-sample');
+	assert.equal(new w.URL(sampleLink.href).searchParams.get('header_option'), tryWith.options[1].value, 'El PDF de ejemplo usa la opción de prueba.');
 	assert.equal(d.getElementById('tbreg-builder-status').textContent, w.tbreg_builder.labels.changed);
 	d.querySelector('[data-tbreg-header-fill]').click();
 	assert.equal(map.value, 'medellín = Medellín 日本語\nBogotá = Bogotá');

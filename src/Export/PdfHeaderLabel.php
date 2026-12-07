@@ -53,6 +53,19 @@ final class PdfHeaderLabel {
 	}
 
 	/**
+	 * Respuestas que ve el encabezado: las de la inscripción y, en el PDF de
+	 * ejemplo, la opción de prueba (que no marca nada en el cuerpo).
+	 *
+	 * @param array<string,mixed> $entry  Metadatos; `sample_header` trae la opción de prueba.
+	 * @param array<string,mixed> $values Respuestas.
+	 * @return array<string,mixed>
+	 */
+	public static function values( array $entry, array $values ): array {
+		$sample = $entry['sample_header'] ?? array();
+		return is_array( $sample ) ? array_merge( $values, $sample ) : $values;
+	}
+
+	/**
 	 * Texto de la opción elegida, con el texto alternativo configurado si existe.
 	 *
 	 * @param Form                $form   Formulario.

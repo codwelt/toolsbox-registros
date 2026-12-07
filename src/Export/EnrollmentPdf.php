@@ -117,7 +117,7 @@ final class EnrollmentPdf {
 		$this->pdf->set_default_fallback( $fallback_resource );
 		$title_font         = PdfDesign::font( (int) ( $this->design['title_font_id'] ?? 0 ) );
 		$this->title_font   = null === $title_font ? 'F1' : $this->pdf->add_font( $title_font, $fallback_resource );
-		$this->header_label = new PdfHeaderLabel( $this->pdf, $form, $this->design, $values, $this->title_font );
+		$this->header_label = new PdfHeaderLabel( $this->pdf, $form, $this->design, PdfHeaderLabel::values( $entry, $values ), $this->title_font );
 		$this->background   = PdfDesign::background( $this->design['page_background'], $this->design['page_background_id'] );
 		$this->title        = '' !== $this->design['title'] ? $this->design['title'] : wp_strip_all_tags( get_bloginfo( 'name' ) );
 		$blank              = 0 === (int) ( $entry['id'] ?? 0 );
@@ -238,7 +238,7 @@ final class EnrollmentPdf {
 			$this->pdf->photo( $logo, self::LEFT + self::WIDTH - 96, max( 54.0, $band + 10 ), 96, 96 );
 			$width -= 110;
 		}
-		$lines = '' !== $this->design['subtitle'] ? explode( "\n", $this->design['subtitle'] ) : array( __( 'Formato de inscripción y matrícula', 'toolsbox-registros' ), $form->get( 'title' ) );
+		$lines = '' !== $this->design['subtitle'] ? explode( "\n", $this->design['subtitle'] ) : array_filter( array( __( 'Formato de inscripción y matrícula', 'toolsbox-registros' ), (bool) ( $this->design['show_form_title'] ?? true ) ? (string) $form->get( 'title' ) : '' ) );
 		$y     = max( 76.0, $band + 32 );
 		foreach ( $lines as $line ) {
 			foreach ( $this->pdf->wrap( mb_strtoupper( trim( $line ) ), $width, 13, $this->title_font ) as $wrapped ) {
@@ -385,7 +385,7 @@ final class EnrollmentPdf {
 		$x = self::LEFT + self::WIDTH - 104;
 		$this->pdf->outline( $x, $this->y - 6, 94, 112, self::RULE );
 		if ( '' !== $jpeg ) {
-			$this->pdf->photo( $jpeg, $x + 3, $this->y - 3, 88, 106 );
+			$this->pdf->photo_cover( $jpeg, $x + 3, $this->y - 3, 88, 106 );
 		} else {
 			$label = __( 'Foto', 'toolsbox-registros' );
 			$this->pdf->text( $label, $x + ( 94 - $this->pdf->width( $label, 8 ) ) / 2, $this->y + 52, 8, self::MUTED );

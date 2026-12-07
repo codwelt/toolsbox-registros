@@ -827,7 +827,7 @@ final class FormEditorPage {
 									<?php $this->font_picker( 'section', (int) $design['section_font_id'] ); ?>
 								</div>
 								<?php
-								$this->checkbox_control( 'tbreg_settings[pdf][show_form_title]', __( 'Mostrar el nombre del formulario debajo de la fecha', 'toolsbox-registros' ), (bool) $design['show_form_title'] );
+								$this->checkbox_control( 'tbreg_settings[pdf][show_form_title]', __( 'Mostrar el nombre del formulario en el encabezado (cuando no hay subtítulo, se usa como subtítulo)', 'toolsbox-registros' ), (bool) $design['show_form_title'] );
 								$this->merge_control( 'tbreg_settings[pdf][subtitle]', __( 'Subtítulo (una línea por renglón)', 'toolsbox-registros' ), $design['subtitle'], 'textarea', 'tbreg-pdf-subtitle' );
 								$this->subtitle_style_control( $design );
 								// Opcional: sin personalizar, el resaltado usa el color del texto que lo rodea.

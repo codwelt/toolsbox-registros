@@ -111,6 +111,16 @@ final class LanguageRegistrationTest extends TestCase {
 		$image = imagecreatetruecolor( 4100, 1 ); ob_start(); imagepng( $image ); $bytes = ob_get_clean(); imagedestroy( $image ); $this->assertInstanceOf( \WP_Error::class, Photo::normalize( 'data:image/png;base64,' . base64_encode( $bytes ) ) );
 		$form = $this->form(); $this->assertInstanceOf( \WP_Error::class, Photo::uploads( $form, array(), array( 'tbreg_photos' => array( 'error' => array( 'f_photo' => UPLOAD_ERR_OK ), 'tmp_name' => array( 'f_photo' => __FILE__ ) ) ) ) );
 	}
+	public function test_photo_follows_the_exif_orientation_of_phone_pictures(): void {
+		$image = imagecreatetruecolor( 40, 20 ); ob_start(); imagejpeg( $image ); $jpeg = (string) ob_get_clean(); imagedestroy( $image );
+		$tiff  = 'II' . pack( 'v', 42 ) . pack( 'V', 8 ) . pack( 'v', 1 ) . pack( 'vvVvv', 0x0112, 3, 1, 6, 0 ) . pack( 'V', 0 );
+		$app1  = "\xFF\xE1" . pack( 'n', strlen( $tiff ) + 8 ) . "Exif\0\0" . $tiff;
+		$jpeg  = substr( $jpeg, 0, 2 ) . $app1 . substr( $jpeg, 2 );
+		$saved = Photo::normalize( 'data:image/jpeg;base64,' . base64_encode( $jpeg ) );
+		$this->assertIsString( $saved );
+		$size = getimagesizefromstring( Photo::jpeg( $saved ) );
+		$this->assertSame( array( 20, 40 ), array( $size[0], $size[1] ) );
+	}
 	public function test_editor_remaps_auto_generated_option_values_in_conditions(): void {
 		$fields = array( array( 'key' => 'f_parent', 'type' => 'select', 'label' => 'Curso', 'options' => array( array( 'label' => 'Japonés', 'value' => 'preview', 'auto' => true ) ) ), array( 'key' => 'f_child', 'type' => 'select', 'label' => 'Módulo', 'options' => array( array( 'value' => 'uno', 'label' => 'Uno', 'when' => array( 'f_parent' => array( 'preview' ) ) ) ) ) );
 		$input = array( 'tbreg_nonce' => wp_create_nonce( 'tbreg_save_form' ), 'tbreg_title' => 'Auto', 'tbreg_fields' => wp_json_encode( $fields ), 'tbreg_settings' => array() );

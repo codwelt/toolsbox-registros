@@ -339,12 +339,26 @@ final class PdfDocument {
 	 * @return void
 	 */
 	public function rounded_outline( float $x, float $y, float $width, float $height, float $radius, string $color, float $line = 0.75 ): void {
-		$radius                      = min( $radius, $width / 2, $height / 2 );
-		$k                           = 0.5522848;
-		$bottom                      = $this->page_height - $y - $height;
-		$top                         = $this->page_height - $y;
-		$right                       = $x + $width;
-		$path                        = sprintf(
+		$path                        = $this->rounded_path( $x, $y, $width, $height, $radius );
+		$this->pages[ $this->page ] .= 'q ' . $color . ' RG ' . sprintf( '%.2F w ', $line ) . $path . " S Q\n";
+	}
+	/**
+	 * Trazado de un rectángulo redondeado (sin pintar), en coordenadas del PDF.
+	 *
+	 * @param float $x      Izquierda.
+	 * @param float $y      Arriba.
+	 * @param float $width  Ancho.
+	 * @param float $height Alto.
+	 * @param float $radius Radio.
+	 * @return string
+	 */
+	private function rounded_path( float $x, float $y, float $width, float $height, float $radius ): string {
+		$radius = min( $radius, $width / 2, $height / 2 );
+		$k      = 0.5522848;
+		$bottom = $this->page_height - $y - $height;
+		$top    = $this->page_height - $y;
+		$right  = $x + $width;
+		$path   = sprintf(
 			'%.2F %.2F m %.2F %.2F l %.2F %.2F %.2F %.2F %.2F %.2F c %.2F %.2F l %.2F %.2F %.2F %.2F %.2F %.2F c %.2F %.2F l %.2F %.2F %.2F %.2F %.2F %.2F c %.2F %.2F l %.2F %.2F %.2F %.2F %.2F %.2F c',
 			$x + $radius,
 			$bottom,
@@ -381,7 +395,33 @@ final class PdfDocument {
 			$x + $radius,
 			$bottom
 		);
-		$this->pages[ $this->page ] .= 'q ' . $color . ' RG ' . sprintf( '%.2F w ', $line ) . $path . " S Q\n";
+		return $path;
+	}
+	/**
+	 * Dibuja una foto que llena por completo el recuadro: se escala para cubrirlo,
+	 * se centra y se recorta el sobrante con las esquinas redondeadas del marco.
+	 *
+	 * @param string $jpeg   JPEG.
+	 * @param float  $x      Izquierda.
+	 * @param float  $y      Arriba.
+	 * @param float  $width  Ancho del recuadro.
+	 * @param float  $height Alto del recuadro.
+	 * @param float  $radius Radio de las esquinas.
+	 * @return void
+	 */
+	public function photo_cover( string $jpeg, float $x, float $y, float $width, float $height, float $radius = 0.0 ): void {
+		$info = getimagesizefromstring( $jpeg );
+		if ( false === $info || $info[0] < 1 || $info[1] < 1 ) {
+			return;
+		}
+		$scale                         = max( $width / $info[0], $height / $info[1] );
+		$draw_w                        = $info[0] * $scale;
+		$draw_h                        = $info[1] * $scale;
+		$left                          = $x + ( $width - $draw_w ) / 2;
+		$top                           = $y + ( $height - $draw_h ) / 2;
+		$clip                          = $radius > 0 ? $this->rounded_path( $x, $y, $width, $height, $radius ) : sprintf( '%.2F %.2F %.2F %.2F re', $x, $this->page_height - $y - $height, $width, $height );
+		$this->photos[ $this->page ][] = $jpeg;
+		$this->pages[ $this->page ]   .= sprintf( "q %s W n %.2F 0 0 %.2F %.2F %.2F cm /Im%d Do Q\n", $clip, $draw_w, $draw_h, $left, $this->page_height - $top - $draw_h, count( $this->photos[ $this->page ] ) - 1 );
 	}
 	/**
 	 * Posición actual del contenido de la página, para insertar capas inferiores.

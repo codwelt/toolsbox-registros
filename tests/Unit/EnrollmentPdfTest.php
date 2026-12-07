@@ -183,6 +183,25 @@ final class EnrollmentPdfTest extends TestCase {
 		$this->assertSame( 1, substr_count( $pdf->bytes(), '/Subtype /Image' ) );
 	}
 
+	public function test_photo_cover_fills_the_frame_and_clips_the_overflow(): void {
+		$canvas = imagecreatetruecolor( 200, 100 );
+		ob_start();
+		imagejpeg( $canvas );
+		$image = (string) ob_get_clean();
+		$pdf   = new PdfDocument();
+		$pdf->page();
+		$pdf->photo_cover( $image, 100, 100, 60, 70, 6 );
+		$pages = ( new \ReflectionClass( PdfDocument::class ) )->getProperty( 'pages' );
+		$pages->setAccessible( true );
+		$stream = $pages->getValue( $pdf )[0];
+		$this->assertMatchesRegularExpression( '~ c W n ~', $stream );
+		$this->assertMatchesRegularExpression( '~W n (\d+\.\d+) 0 0 (\d+\.\d+) (\d+\.\d+) [\d.]+ cm /Im0 Do~', $stream );
+		preg_match( '~W n (\d+\.\d+) 0 0 (\d+\.\d+) (\d+\.\d+) [\d.]+ cm~', $stream, $match );
+		$this->assertSame( '140.00', $match[1] );
+		$this->assertSame( '70.00', $match[2] );
+		$this->assertSame( '60.00', $match[3] );
+	}
+
 	public function test_styles_default_to_previous_design_and_accept_form_strings(): void {
 		$form = Form::fromArray( tbreg_test_form_data() );
 		$this->assertSame( PdfStyle::defaults(), $form->settings()['pdf']['style'] );
@@ -812,6 +831,29 @@ final class EnrollmentPdfTest extends TestCase {
 		$this->assertNotSame( $content, $without_form_title, 'La línea opcional del nombre del formulario cambia el dibujo.' );
 		$this->assertStringNotContainsString( '[[', $this->all_content( ( new RegistrationPdf() )->build( $form, array( 'id' => 0, 'created_at' => '2026-10-21 10:00:00', 'status' => 'confirmed' ), array() ) ) );
 		$this->assertSame( '', $design['subtitle_color'] );
+	}
+
+	public function test_sample_pdf_prints_the_test_option_in_the_header_only(): void {
+		foreach ( array( 'japanese', 'letter' ) as $format ) {
+			$data                    = tbreg_test_form_data();
+			$data['settings']['pdf'] = array( 'template' => 'enrollment', 'page_format' => $format, 'header_field' => 'f_city' );
+			$form   = Form::fromArray( $data );
+			$entry  = array( 'id' => 0, 'created_at' => '2026-10-21 10:00:00', 'status' => 'confirmed' );
+			$blank  = $this->all_content( ( new RegistrationPdf() )->build( $form, $entry, array() ) );
+			$sample = $this->all_content( ( new RegistrationPdf() )->build( $form, $entry + array( 'sample_header' => array( 'f_city' => 'bogota' ) ), array() ) );
+			$this->assertSame( substr_count( $blank, ' Tj' ) + 1, substr_count( $sample, ' Tj' ), $format );
+		}
+	}
+
+	public function test_hiding_form_name_also_removes_it_as_default_subtitle(): void {
+		foreach ( array( 'japanese', 'letter' ) as $format ) {
+			$count = function ( bool $show ) use ( $format ): int {
+				$data                    = tbreg_test_form_data();
+				$data['settings']['pdf'] = array( 'template' => 'enrollment', 'page_format' => $format, 'show_form_title' => $show );
+				return substr_count( $this->all_content( ( new RegistrationPdf() )->build( Form::fromArray( $data ), array( 'id' => 0, 'created_at' => '2026-10-21 10:00:00', 'status' => 'confirmed' ), array() ) ), ' Tj' );
+			};
+			$this->assertLessThan( $count( true ), $count( false ), $format );
+		}
 	}
 
 	public function test_phase_d_section_alignment_changes_drawn_positions_and_inherit_is_default(): void {

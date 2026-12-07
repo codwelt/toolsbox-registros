@@ -172,11 +172,33 @@ final class Receipt {
 		if ( null === $form ) {
 			wp_die( esc_html__( 'No tienes permiso para descargar este formato.', 'toolsbox-registros' ), '', array( 'response' => 403 ) ); }
 		$entry = array(
-			'id'         => 0,
-			'created_at' => current_time( 'mysql', true ),
-			'status'     => $form->settings()['default_status'],
+			'id'            => 0,
+			'created_at'    => current_time( 'mysql', true ),
+			'status'        => $form->settings()['default_status'],
+			'sample_header' => $this->sample_header( $form ),
 		);
 		$this->send( $form, $entry, array(), sanitize_file_name( 'formato-' . $form->get( 'slug' ) . '.pdf' ), true );
+	}
+	/**
+	 * Opción de prueba para el nombre del curso en el encabezado del ejemplo:
+	 * la elegida en «Probar con» si es válida, o la primera del campo.
+	 *
+	 * @param Form $form Formulario.
+	 * @return array<string,string>
+	 */
+	private function sample_header( Form $form ): array {
+		$key = (string) ( $form->settings()['pdf']['header_field'] ?? '' );
+		foreach ( '' === $key ? array() : $form->fields() as $field ) {
+			if ( $field->key() !== $key ) {
+				continue;
+			}
+			$values = array_map( static fn ( $option ): string => (string) ( $option['value'] ?? '' ), (array) $field->get( 'options' ) );
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Llamado desde sample(), que ya verificó nonce y capacidad.
+			$wanted = isset( $_GET['header_option'] ) && is_scalar( $_GET['header_option'] ) ? sanitize_text_field( wp_unslash( (string) $_GET['header_option'] ) ) : '';
+			$chosen = in_array( $wanted, $values, true ) ? $wanted : (string) ( $values[0] ?? '' );
+			return '' === $chosen ? array() : array( $key => $chosen );
+		}
+		return array();
 	}
 	/**
 	 * Genera y entrega PDF con cabeceras privadas, eliminando el temporal.

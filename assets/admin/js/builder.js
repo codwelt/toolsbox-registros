@@ -385,7 +385,16 @@
 		remove.addEventListener('click', () => setFont(0, '', ''));
 		loadFont(key, control.dataset.url);
 	});
-	headerTry?.addEventListener('change', refreshHeaderPreview);
+	// El PDF de ejemplo imprime en el encabezado la opción elegida en «Probar con».
+	const sampleLink = form.querySelector('.tbreg-pdf-sample') || document.querySelector('.tbreg-pdf-sample');
+	const refreshSampleLink = () => {
+		if (!sampleLink || !headerTry) return;
+		const url = new URL(sampleLink.href, window.location.href);
+		if (headerTry.value) url.searchParams.set('header_option', headerTry.value); else url.searchParams.delete('header_option');
+		sampleLink.href = url.toString();
+	};
+	headerTry?.addEventListener('change', () => { refreshHeaderPreview(); refreshSampleLink(); });
+	sampleLink?.addEventListener('click', refreshSampleLink);
 	form.querySelector('[data-tbreg-header-fill]')?.addEventListener('click', () => {
 		const map = pdfSetting('header_map'); const field = choiceFields().find(item => item.key === headerField.value);
 		if (!map || !field) return;

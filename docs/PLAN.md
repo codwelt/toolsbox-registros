@@ -710,6 +710,10 @@ Comparación de `docs/qa/pdf-referencia/resultado-0.4.26.png` con `referencia-cl
 | R4 | Nivel en cuatro columnas (Básico 1–3 · 4–5 · Pre-intermedio · Turistas…). | Config | Rehacer los campos de nivel del formulario real; el script usa opciones de ejemplo. |
 | R5 | Textos de la carta y de los aspectos logísticos. | Config | Copiar los textos del cliente (la referencia no tiene capa de texto; hay que transcribirlos). |
 | R6 | Marcador grande de la fecha «DD MM AAA» (D6) y negrita real (G3). | Opcional | Pendientes de las fases D y G. |
+| P1 ✅ 0.4.28 | La foto del inscrito dejaba huecos en su recuadro (se escalaba para caber, pegada arriba a la izquierda). | Resuelto | `PdfDocument::photo_cover()`: escala para cubrir, centra y recorta con las esquinas del marco; usado en los tres formatos. Los logos siguen sin recorte. |
+| P2 ✅ 0.4.28 | Fotos de celular podían quedar acostadas (GD ignora la orientación EXIF). | Resuelto | `Photo::normalize` endereza según EXIF al guardar. Solo aplica a fotos nuevas; las ya guardadas quedan como estaban. |
+| P3 ✅ 0.4.29 | El nombre del formulario salía siempre como subtítulo cuando el subtítulo estaba vacío. | Resuelto | La casilla «Mostrar el nombre del formulario en el encabezado» (`show_form_title`) ahora también quita ese subtítulo por defecto, en el formato compacto y en el clásico. |
+| P4 ✅ 0.4.30 | «Nombre del curso en el encabezado» no salía en «Ver PDF de ejemplo» (el ejemplo no tiene respuestas). | Resuelto | El ejemplo imprime la opción de «Probar con» (o la primera) solo en el encabezado, vía `entry['sample_header']`; el cuerpo sigue en blanco. El script de QA ya no borra las fuentes que deja guardadas en el formulario. |
 
 ### Notas de revisión (Fase 1)
 - `EntryRepository` filtra `date_from`/`date_to` en **UTC**. Las pantallas de las fases 4 y 5 reciben fechas en la zona horaria del sitio y deben convertirlas con `get_gmt_from_date()` antes de llamar al repositorio.

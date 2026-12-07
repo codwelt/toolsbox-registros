@@ -41,13 +41,18 @@ final class Photo {
 		$source = @imagecreatefromstring( $bytes );
 		if ( false === $source ) {
 			return self::error(); }
-		$scale  = min( 1, 800 / max( $info[0], $info[1] ) );
-		$width  = max( 1, (int) round( $info[0] * $scale ) );
-		$height = max( 1, (int) round( $info[1] * $scale ) );
-		$target = imagecreatetruecolor( $width, $height );
+		if ( IMAGETYPE_JPEG === $info[2] ) {
+			$source = self::orient( $source, $bytes );
+		}
+		$source_w = imagesx( $source );
+		$source_h = imagesy( $source );
+		$scale    = min( 1, 800 / max( $source_w, $source_h ) );
+		$width    = max( 1, (int) round( $source_w * $scale ) );
+		$height   = max( 1, (int) round( $source_h * $scale ) );
+		$target   = imagecreatetruecolor( $width, $height );
 		try {
 			imagefill( $target, 0, 0, imagecolorallocate( $target, 255, 255, 255 ) );
-			imagecopyresampled( $target, $source, 0, 0, 0, 0, $width, $height, $info[0], $info[1] );
+			imagecopyresampled( $target, $source, 0, 0, 0, 0, $width, $height, $source_w, $source_h );
 			ob_start();
 			$encoded = imagejpeg( $target, null, 80 );
 			$jpeg    = (string) ob_get_clean();
@@ -58,6 +63,43 @@ final class Photo {
 		} finally {
 			imagedestroy( $source );
 			imagedestroy( $target ); }
+	}
+
+	/**
+	 * Endereza una foto JPEG según su orientación EXIF (las de celular suelen
+	 * guardarse acostadas con una marca para girarlas al mostrarlas).
+	 *
+	 * @param \GdImage $image Imagen decodificada.
+	 * @param string   $bytes JPEG original.
+	 * @return \GdImage
+	 */
+	private static function orient( \GdImage $image, string $bytes ): \GdImage {
+		if ( ! function_exists( 'exif_read_data' ) ) {
+			return $image;
+		}
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged,WordPress.PHP.DiscouragedPHPFunctions -- EXIF dañado se ignora; la imagen ya está en memoria.
+		$exif        = @exif_read_data( 'data://image/jpeg;base64,' . base64_encode( $bytes ) );
+		$orientation = is_array( $exif ) ? (int) ( $exif['Orientation'] ?? 1 ) : 1;
+		$flip        = in_array( $orientation, array( 2, 4, 5, 7 ), true );
+		$angle       = array(
+			3 => 180,
+			4 => 180,
+			5 => 90,
+			6 => -90,
+			7 => -90,
+			8 => 90,
+		)[ $orientation ] ?? 0;
+		if ( $flip ) {
+			imageflip( $image, IMG_FLIP_HORIZONTAL );
+		}
+		if ( 0 !== $angle ) {
+			$rotated = imagerotate( $image, $angle, 0 );
+			if ( false !== $rotated ) {
+				imagedestroy( $image );
+				$image = $rotated;
+			}
+		}
+		return $image;
 	}
 	/**
 	 * Convierte exclusivamente archivos recibidos por el transporte HTTP.
