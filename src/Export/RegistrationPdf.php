@@ -93,7 +93,7 @@ final class RegistrationPdf {
 					foreach ( array( array( $item[0], 9, '0.1 0.34 0.51' ), array( $item[1], 10, '0.12 0.17 0.23' ) ) as $part ) {
 						foreach ( $pdf->wrap( $part[0], 519, $part[1] ) as $line ) {
 							if ( $y > 710 ) {
-								$header( __( 'Datos de inscripción (continuación)', 'toolsbox-registros' ) );
+								$header( __( 'Datos de inscripción', 'toolsbox-registros' ) );
 								$y = 180;
 							} $pdf->text( $line, 46, $y, $part[1], $part[2] );
 							$y += 14; }
@@ -103,7 +103,7 @@ final class RegistrationPdf {
 				continue;
 			}
 			if ( $y + $height > 729 ) {
-				$header( __( 'Datos de inscripción (continuación)', 'toolsbox-registros' ) );
+				$header( __( 'Datos de inscripción', 'toolsbox-registros' ) );
 				$y = 180; }
 			foreach ( $prepared as $index => $cell ) {
 				$x      = 46 + $index * 276;
@@ -122,7 +122,7 @@ final class RegistrationPdf {
 		$y = 169;
 		foreach ( $pdf->wrap( $form->settings()['receipt_text'], 520, 11 ) as $line ) {
 			if ( $y > 640 ) {
-				$header( __( 'Constancia y firma (continuación)', 'toolsbox-registros' ) );
+				$header( __( 'Constancia y firma', 'toolsbox-registros' ) );
 				$y = 169; }
 			$pdf->text( $line, 46, $y, 11 );
 			$y += 17;

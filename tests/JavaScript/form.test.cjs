@@ -60,6 +60,24 @@ test('checkbox múltiple obligatorio pide al menos una opción y no todas', asyn
 	form.querySelector('[name="tbreg_values[f_checkbox][]"]').checked = true;
 	submit(); await tick(); assert.equal(posts.length, 1); dom.window.close();
 });
+test('campos vacíos o inválidos muestran mensajes en la página y no dependen del globo del navegador', async () => {
+	const { dom, w, form, posts, submit } = setup();
+	assert.equal(form.noValidate, true);
+	form.elements['tbreg_values[f_text]'].value = ''; form.elements['tbreg_values[f_email]'].value = 'malo'; form.querySelector('[name="tbreg_values[f_consent]"]').checked = false;
+	submit(); await tick();
+	assert.equal(posts.length, 0);
+	const summary = form.querySelector('.tbreg-summary'); assert.equal(summary.hidden, false);
+	assert.equal(summary.querySelector('p').textContent, form.dataset.invalidSummary);
+	const error = key => form.querySelector('[data-tbreg-field="' + key + '"] [data-tbreg-error]');
+	assert.equal(error('f_text').textContent, form.dataset.required); assert.equal(error('f_email').textContent, form.dataset.emailInvalid);
+	assert.equal(error('f_consent').textContent, form.dataset.checkRequired);
+	assert.equal(form.elements['tbreg_values[f_text]'].getAttribute('aria-invalid'), 'true');
+	assert.equal(w.document.activeElement, form.elements['tbreg_values[f_text]']);
+	form.elements['tbreg_values[f_text]'].value = 'Ana'; form.elements['tbreg_values[f_text]'].dispatchEvent(new w.Event('input', { bubbles: true }));
+	assert.equal(error('f_text').hidden, true); assert.equal(error('f_email').hidden, false);
+	form.elements['tbreg_values[f_email]'].value = 'ana@example.test'; form.querySelector('[name="tbreg_values[f_consent]"]').checked = true;
+	submit(); await tick(); assert.equal(posts.length, 1); dom.window.close();
+});
 test('doble envío mientras hay petición en curso produce una sola inscripción', async () => {
 	let release;
 	const { dom, form, posts, submit } = setup(() => new Promise(resolve => { release = resolve; }));

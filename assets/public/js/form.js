@@ -131,6 +131,42 @@
 			if (list.children.length) summary.append(list);
 			(first || summary).focus();
 		}
+		// Mensajes propios en lugar del globo del navegador, que es pasajero, muestra un
+		// solo campo y en celulares o navegadores integrados a veces ni aparece.
+		form.noValidate = true;
+		function controlMessage(control) {
+			const validity = control.validity;
+			if (validity.valueMissing) {
+				if (control.tagName === 'SELECT' || control.type === 'radio') return form.dataset.selectRequired || control.validationMessage;
+				if (control.type === 'checkbox') return form.dataset.checkRequired || control.validationMessage;
+				return form.dataset.required || control.validationMessage;
+			}
+			if (validity.typeMismatch && control.type === 'email') return form.dataset.emailInvalid || control.validationMessage;
+			return control.validationMessage;
+		}
+		function clientErrors() {
+			const errors = {};
+			form.querySelectorAll('input,select,textarea').forEach(control => {
+				const field = control.closest('[data-tbreg-field]');
+				if (!field || control.disabled || control.type === 'hidden' || control.closest('[hidden]') || control.validity.valid) return;
+				if (!errors[field.dataset.tbregField]) errors[field.dataset.tbregField] = controlMessage(control);
+			});
+			form.querySelectorAll('fieldset[data-required="true"]').forEach(group => {
+				const field = group.closest('[data-tbreg-field]');
+				if (field && !group.closest('[hidden]') && !group.querySelector('input:checked') && !errors[field.dataset.tbregField]) errors[field.dataset.tbregField] = form.dataset.groupRequired;
+			});
+			return errors;
+		}
+		// Al corregir un campo, su mensaje desaparece sin esperar a un nuevo envío.
+		const settle = event => {
+			const field = event.target.closest && event.target.closest('[data-tbreg-field]'); const error = field && field.querySelector('[data-tbreg-error]');
+			if (!error || error.hidden) return;
+			const controls = Array.from(field.querySelectorAll('input,select,textarea')).filter(node => !node.disabled && node.type !== 'hidden');
+			const group = field.querySelector('fieldset[data-required="true"]');
+			if (controls.some(node => !node.validity.valid) || (group && !group.querySelector('input:checked'))) return;
+			error.textContent = ''; error.hidden = true; field.querySelectorAll('[aria-invalid]').forEach(node => node.setAttribute('aria-invalid', 'false'));
+		};
+		form.addEventListener('input', settle); form.addEventListener('change', settle);
 		function resetCaptcha() {
 			form.querySelectorAll('.tbreg-captcha[data-widget-id]').forEach(container => {
 				if (container.dataset.provider === 'turnstile' && window.turnstile) turnstile.reset(container.dataset.widgetId);
@@ -140,12 +176,8 @@
 		form.addEventListener('submit', async event => {
 			event.preventDefault(); if (busy) return;
 			clearErrors();
-			if (!form.reportValidity()) return;
-			const groupErrors = {};
-			form.querySelectorAll('fieldset[data-required="true"]').forEach(group => {
-				if (!group.querySelector('input:checked')) groupErrors[group.closest('[data-tbreg-field]').dataset.tbregField] = form.dataset.groupRequired;
-			});
-			if (Object.keys(groupErrors).length) { showErrors(form.dataset.groupRequired, groupErrors); return; }
+			const invalid = clientErrors();
+			if (Object.keys(invalid).length) { showErrors(form.dataset.invalidSummary || form.dataset.groupRequired, invalid); return; }
 			busy = true; submit.disabled = true; form.setAttribute('aria-busy', 'true');
 			try {
 				await tokenReady;

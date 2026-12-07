@@ -1738,9 +1738,7 @@ final class CompactEnrollmentPdf {
 		if ( '' === $title ) {
 			return;
 		}
-		// La tarjeta que no cupo continúa con su borde y su título en la página nueva.
-		$suffix           = __( ' (continuación)', 'toolsbox-registros' );
-		$title            = str_ends_with( $title, $suffix ) ? $title : $title . $suffix;
+		// La tarjeta que no cupo continúa con su borde y el mismo título en la página nueva.
 		$this->card_top   = $this->y;
 		$this->card_title = $title;
 		$this->card_mark  = $this->pdf->mark();
