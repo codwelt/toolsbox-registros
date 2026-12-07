@@ -714,6 +714,7 @@ Comparación de `docs/qa/pdf-referencia/resultado-0.4.26.png` con `referencia-cl
 | P2 ✅ 0.4.28 | Fotos de celular podían quedar acostadas (GD ignora la orientación EXIF). | Resuelto | `Photo::normalize` endereza según EXIF al guardar. Solo aplica a fotos nuevas; las ya guardadas quedan como estaban. |
 | P3 ✅ 0.4.29 | El nombre del formulario salía siempre como subtítulo cuando el subtítulo estaba vacío. | Resuelto | La casilla «Mostrar el nombre del formulario en el encabezado» (`show_form_title`) ahora también quita ese subtítulo por defecto, en el formato compacto y en el clásico. |
 | P4 ✅ 0.4.30 | «Nombre del curso en el encabezado» no salía en «Ver PDF de ejemplo» (el ejemplo no tiene respuestas). | Resuelto | El ejemplo imprime la opción de «Probar con» (o la primera) solo en el encabezado, vía `entry['sample_header']`; el cuerpo sigue en blanco. El script de QA ya no borra las fuentes que deja guardadas en el formulario. |
+| P5 ✅ 0.4.31 | «Aspectos logísticos» y «Condiciones de la matrícula» salían siempre en el formulario público. | Resuelto | Ajuste `information_public` (por defecto activo, como antes): «Mostrar también en el formulario público». Desactivado, los textos solo se imprimen en el PDF. |
 
 ### Notas de revisión (Fase 1)
 - `EntryRepository` filtra `date_from`/`date_to` en **UTC**. Las pantallas de las fases 4 y 5 reciben fechas en la zona horaria del sitio y deben convertirlas con `get_gmt_from_date()` antes de llamar al repositorio.

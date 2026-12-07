@@ -165,7 +165,7 @@ final class FormEditorPage {
 				throw new \InvalidArgumentException( esc_html__( 'La configuración del evento o las notificaciones no es válida.', 'toolsbox-registros' ) );
 			}
 		}
-		foreach ( array( 'waitlist', 'require_login', 'pdf_enabled' ) as $name ) {
+		foreach ( array( 'waitlist', 'require_login', 'pdf_enabled', 'information_public' ) as $name ) {
 			$value = $raw[ $name ] ?? '0';
 			if ( ! in_array( $value, array( '0', '1', false, true ), true ) ) {
 				throw new \InvalidArgumentException( esc_html__( 'Una opción de configuración no es válida.', 'toolsbox-registros' ) );
@@ -623,8 +623,9 @@ final class FormEditorPage {
 			</section>
 			<section class="tbreg-settings-card postbox" aria-labelledby="tbreg-learning-content-title">
 				<h2 id="tbreg-learning-content-title"><?php esc_html_e( 'Información para la matrícula', 'toolsbox-registros' ); ?></h2>
-				<p class="description"><?php esc_html_e( 'Textos que la persona debe leer: se muestran en el formulario antes de los campos y se imprimen al final del PDF. Escríbelos aquí una sola vez.', 'toolsbox-registros' ); ?></p>
+				<p class="description"><?php esc_html_e( 'Textos que la persona debe leer: se imprimen en el PDF y, si lo eliges, también se muestran en el formulario antes de los campos. Escríbelos aquí una sola vez.', 'toolsbox-registros' ); ?></p>
 				<?php
+				$this->checkbox_control( 'tbreg_settings[information_public]', __( 'Mostrar también en el formulario público (si lo desactivas, solo salen en el PDF)', 'toolsbox-registros' ), (bool) ( $settings['information_public'] ?? true ) );
 				$this->html_control(
 					'tbreg_settings[learning_logistics_html]',
 					__( 'Aspectos logísticos del aprendizaje', 'toolsbox-registros' ),

@@ -18,13 +18,13 @@ $tbreg_settings = $tbreg_form->settings();
 if ( '' !== $tbreg_form->get( 'description' ) ) :
 	?>
 	<p class="tbreg-description"><?php echo esc_html( $tbreg_form->get( 'description' ) ); ?></p><?php endif; ?>
-<?php if ( '' !== $tbreg_settings['learning_logistics_html'] ) : ?>
+<?php if ( '' !== $tbreg_settings['learning_logistics_html'] && ( $tbreg_settings['information_public'] ?? true ) ) : ?>
 	<section class="tbreg-information tbreg-learning-logistics" aria-labelledby="<?php echo esc_attr( $tbreg_context['prefix'] . '-learning-logistics-title' ); ?>">
 		<h3 id="<?php echo esc_attr( $tbreg_context['prefix'] . '-learning-logistics-title' ); ?>"><?php esc_html_e( 'Aspectos logísticos del aprendizaje', 'toolsbox-registros' ); ?></h3>
 		<div class="tbreg-information-content"><?php echo wp_kses_post( $tbreg_settings['learning_logistics_html'] ); ?></div>
 	</section>
 <?php endif; ?>
-<?php if ( '' !== $tbreg_settings['enrollment_conditions_html'] ) : ?>
+<?php if ( '' !== $tbreg_settings['enrollment_conditions_html'] && ( $tbreg_settings['information_public'] ?? true ) ) : ?>
 	<section class="tbreg-information tbreg-enrollment-conditions" aria-labelledby="<?php echo esc_attr( $tbreg_context['prefix'] . '-enrollment-conditions-title' ); ?>">
 		<h3 id="<?php echo esc_attr( $tbreg_context['prefix'] . '-enrollment-conditions-title' ); ?>"><?php esc_html_e( 'Condiciones de la matrícula', 'toolsbox-registros' ); ?></h3>
 		<div class="tbreg-information-content"><?php echo wp_kses_post( $tbreg_settings['enrollment_conditions_html'] ); ?></div>

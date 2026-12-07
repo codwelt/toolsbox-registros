@@ -167,6 +167,11 @@ final class Form {
 				throw new \InvalidArgumentException( __( 'Los ajustes de lista de espera y acceso deben ser booleanos.', 'toolsbox-registros' ) );
 			}
 		}
+		// Antes de 0.4.31 estos textos siempre se mostraban en el formulario: se conserva por defecto.
+		$result['information_public'] = $settings['information_public'] ?? true;
+		if ( ! is_bool( $result['information_public'] ) ) {
+			throw new \InvalidArgumentException( __( 'Los ajustes de lista de espera y acceso deben ser booleanos.', 'toolsbox-registros' ) );
+		}
 		$result['capacity'] = $settings['capacity'] ?? 0;
 		if ( ! is_int( $result['capacity'] ) || $result['capacity'] < 0 || $result['capacity'] > 4294967295 ) {
 			throw new \InvalidArgumentException( __( 'El cupo debe ser un entero no negativo.', 'toolsbox-registros' ) );

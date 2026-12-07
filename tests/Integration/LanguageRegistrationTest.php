@@ -111,6 +111,26 @@ final class LanguageRegistrationTest extends TestCase {
 		$image = imagecreatetruecolor( 4100, 1 ); ob_start(); imagepng( $image ); $bytes = ob_get_clean(); imagedestroy( $image ); $this->assertInstanceOf( \WP_Error::class, Photo::normalize( 'data:image/png;base64,' . base64_encode( $bytes ) ) );
 		$form = $this->form(); $this->assertInstanceOf( \WP_Error::class, Photo::uploads( $form, array(), array( 'tbreg_photos' => array( 'error' => array( 'f_photo' => UPLOAD_ERR_OK ), 'tmp_name' => array( 'f_photo' => __FILE__ ) ) ) ) );
 	}
+	public function test_information_texts_can_be_printed_only_in_the_pdf(): void {
+		$template = LanguageTemplate::get(); $settings = $template['settings'];
+		$settings['learning_logistics_html'] = '<p>Logística solo PDF</p>'; $settings['enrollment_conditions_html'] = '<p>Condiciones solo PDF</p>';
+		$visible = $this->forms->save( Form::fromArray( array( 'title' => 'Info visible', 'status' => 'published', 'fields' => $template['fields'], 'settings' => $settings ) ) );
+		$this->assertTrue( $visible->settings()['information_public'], 'Los formularios existentes siguen mostrando los textos.' );
+		$html = ( new FormRenderer() )->render( $visible );
+		$this->assertStringContainsString( 'Logística solo PDF', $html ); $this->assertStringContainsString( 'Condiciones solo PDF', $html );
+		$settings['information_public'] = false;
+		$hidden = $this->forms->save( Form::fromArray( array( 'title' => 'Info solo PDF', 'status' => 'published', 'fields' => $template['fields'], 'settings' => $settings ) ) );
+		$html   = ( new FormRenderer() )->render( $hidden );
+		$this->assertStringNotContainsString( 'Logística solo PDF', $html ); $this->assertStringNotContainsString( 'Condiciones solo PDF', $html ); $this->assertStringNotContainsString( 'tbreg-information', $html );
+		$this->assertFalse( Form::fromArray( $hidden->toArray() )->settings()['information_public'] );
+		$this->assertSame( substr_count( $this->pdf_text( $visible ), ' Tj' ), substr_count( $this->pdf_text( $hidden ), ' Tj' ), 'El PDF imprime los textos igual.' );
+	}
+	private function pdf_text( Form $form ): string {
+		$pdf = ( new RegistrationPdf() )->build( $form, array( 'id' => 0, 'created_at' => '2026-12-07 10:00:00', 'status' => 'confirmed' ), array() );
+		preg_match_all( "~<< /Length (\\d+) /Filter /FlateDecode>>\nstream\n~", $pdf, $matches, PREG_OFFSET_CAPTURE ); $content = '';
+		foreach ( $matches[0] as $index => $match ) { $content .= (string) @gzuncompress( substr( $pdf, $match[1] + strlen( $match[0] ), (int) $matches[1][ $index ][0] ) ); }
+		return $content;
+	}
 	public function test_photo_follows_the_exif_orientation_of_phone_pictures(): void {
 		$image = imagecreatetruecolor( 40, 20 ); ob_start(); imagejpeg( $image ); $jpeg = (string) ob_get_clean(); imagedestroy( $image );
 		$tiff  = 'II' . pack( 'v', 42 ) . pack( 'V', 8 ) . pack( 'v', 1 ) . pack( 'vvVvv', 0x0112, 3, 1, 6, 0 ) . pack( 'V', 0 );
