@@ -124,6 +124,7 @@
 	const hasLength = type => ['text', 'tel', 'document', 'textarea', 'email', 'url'].includes(type);
 	const hasPattern = type => ['text', 'tel', 'document'].includes(type);
 	const rolesFor = type => type === 'email' ? ['email'] : type === 'document' ? ['document'] : type === 'text' ? ['name', 'document'] : type === 'textarea' ? ['name'] : [];
+	const pdfDefaults = { hidden: false, width: 'inherit', help: false, label_bold: 'inherit', columns: 0, column_order: 'rows', striped: 'inherit', other_line: false, hide_title: false };
 	const normalize = field => {
 		field.validation = field.validation || {};
 		if (!hasPlaceholder(field.type)) field.placeholder = '';
@@ -137,6 +138,7 @@
 			const allowed = name.includes('length') ? hasLength(field.type) : name === 'pattern' ? hasPattern(field.type) : ['number', 'date', 'time'].includes(field.type);
 			if (!allowed) field.validation[name] = null;
 		}
+		if (field.pdf && typeof field.pdf === 'object' && !Array.isArray(field.pdf)) field.pdf = { ...pdfDefaults, ...field.pdf };
 	};
 	const sync = (dirty = true) => {
 		fields.forEach(normalize);
@@ -204,7 +206,7 @@
 		Object.entries(vars).forEach(([name, value]) => mock.style.setProperty(name, value));
 		const titleAlign = form.querySelector('[name="tbreg_settings[pdf][title_alignment]"]:checked')?.value || 'left';
 		Object.assign(mock.dataset, {
-			header: read('section_header'), input: read('input_style'), check: read('checkbox_position'), radio: read('radio_shape'), striped: String(read('options_striped') === true),
+			header: read('section_header'), input: read('input_label_position') === 'inline' ? 'inline' : read('input_style'), check: read('checkbox_position'), radio: read('radio_shape'), striped: String(read('options_striped') === true),
 			groupWidth: read('group_title_width'), groupAlign: read('group_title_alignment') === 'inherit' ? titleAlign : read('group_title_alignment'), titleAlign,
 			titleUpper: String(read('section_title_uppercase') === true), labelUpper: String(read('label_uppercase') === true), labelBold: String(read('label_bold') === true)
 		});
@@ -216,8 +218,13 @@
 			output.textContent = points + ' pt · ' + (points / 72 * 2.54).toFixed(1).replace('.', ',') + ' cm';
 		});
 		if (!pageDiagram) return;
-		const sheet = pageDiagram.querySelector('.tbreg-page-sheet'); const scale = 1 / 3; // La hoja mide 264 px de alto (792 pt).
+		const sheet = pageDiagram.querySelector('.tbreg-page-sheet'); const scale = 1 / 3;
 		const number = name => Number(form.elements.namedItem('tbreg_settings[pdf][' + name + ']')?.value || 0);
+		const pageSize = form.elements.namedItem('tbreg_settings[pdf][page_size]')?.value || 'letter';
+		const heights = { letter: 792, legal: 1008, oficio: 936, a4: 841.89 };
+		const pageHeight = pageSize === 'custom' ? number('page_height') : (heights[pageSize] || 792);
+		const pageWidth = pageSize === 'a4' ? 595.28 : 612;
+		sheet.style.width = pageWidth * scale + 'px'; sheet.style.height = pageHeight * scale + 'px';
 		const background = form.elements.namedItem('tbreg_settings[pdf][page_background]')?.value || 'none';
 		const image = pageDiagram.querySelector('img'); const custom = form.querySelector('.tbreg-pdf-background img');
 		const source = background === 'codwelt' ? pageDiagram.dataset.codwelt : background === 'custom' && custom && !custom.hidden ? custom.getAttribute('src') : '';
@@ -229,6 +236,22 @@
 		sheet.style.setProperty('--row', Math.max(2, number('field_padding') * scale) + 'px');
 		sheet.dataset.textAlign = align('text_alignment'); sheet.dataset.titleAlign = align('title_alignment');
 	};
+	const blockOrder = form.querySelector('[data-tbreg-pdf-order]');
+	if (blockOrder) {
+		let dragged = null;
+		blockOrder.querySelectorAll('li').forEach(item => {
+			item.addEventListener('dragstart', () => { dragged = item; item.classList.add('is-dragged'); });
+			item.addEventListener('dragend', () => { dragged = null; item.classList.remove('is-dragged'); });
+			item.addEventListener('dragover', event => { event.preventDefault(); if (dragged && dragged !== item) item.parentNode.insertBefore(dragged, item); });
+			item.addEventListener('keydown', event => {
+				if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+				event.preventDefault(); const sibling = event.key === 'ArrowUp' ? item.previousElementSibling : item.nextElementSibling;
+				if (!sibling) return;
+				if (event.key === 'ArrowUp') item.parentNode.insertBefore(item, sibling); else item.parentNode.insertBefore(sibling, item);
+				item.focus();
+			});
+		});
+	}
 	const refreshStyleUI = () => {
 		form.querySelectorAll('[data-tbreg-quick]').forEach(group => {
 			let found = false;
@@ -279,7 +302,7 @@
 		remove.addEventListener('click', () => setBackground(0, ''));
 	}
 	// Fuentes .ttf de la biblioteca de medios (título y encabezado) con vista previa en la fuente real.
-	const fontFamilies = { title: '', header: '' };
+	const fontFamilies = { title: '', header: '', fallback: '' };
 	const loadFont = (key, url) => {
 		fontFamilies[key] = '';
 		if (!url || !window.FontFace || !document.fonts) { refreshTitleSample(); return; }
@@ -287,7 +310,7 @@
 		new window.FontFace(family, 'url("' + url.replace(/"/g, '%22') + '")').load().then(face => { document.fonts.add(face); fontFamilies[key] = family; refreshTitleSample(); }).catch(() => refreshTitleSample());
 	};
 	const familyFor = key => {
-		const chain = [fontFamilies[key], key === 'header' ? fontFamilies.title : ''].filter(Boolean).map(name => '"' + name + '"');
+		const chain = [fontFamilies[key], key === 'header' || key === 'subtitle' ? fontFamilies.title : '', fontFamilies.fallback].filter(Boolean).map(name => '"' + name + '"');
 		return chain.concat(['"DejaVu Sans"', 'Verdana', 'sans-serif']).join(', ');
 	};
 	const pdfSetting = name => form.elements.namedItem('tbreg_settings[pdf][' + name + ']');
@@ -351,7 +374,7 @@
 	form.querySelectorAll('.tbreg-pdf-font').forEach(control => {
 		const key = control.dataset.tbregFontFor;
 		const input = control.querySelector('input'); const name = control.querySelector('[data-tbreg-font-name]'); const remove = control.querySelector('[data-tbreg-font="remove"]');
-		const setFont = (id, filename, url) => { input.value = String(id); name.textContent = filename || (key === 'header' ? labels.fontSameAsTitle : labels.fontDefault); remove.hidden = !id; loadFont(key, url); input.dispatchEvent(new Event('change', { bubbles: true })); };
+		const setFont = (id, filename, url) => { input.value = String(id); name.textContent = filename || (key === 'header' || key === 'subtitle' ? labels.fontSameAsTitle : labels.fontDefault); remove.hidden = !id; loadFont(key, url); input.dispatchEvent(new Event('change', { bubbles: true })); };
 		let frame = null;
 		control.querySelector('[data-tbreg-font="choose"]').addEventListener('click', () => {
 			if (!window.wp || !window.wp.media) return;
@@ -822,6 +845,7 @@
 			const parents = [...new Set((field.options || []).flatMap(option => Object.keys(option.when || {})))];
 			if (parents.length) chip('⇢ ' + labels.dependsOn.replace('%s', parents.map(key => fields.find(parent => parent.key === key)?.label || key).join(', ')));
 			if (isChoice(field)) chip(field.options.length === 1 ? labels.oneOption : labels.optionCount.replace('%s', String(field.options.length)));
+			if (field.pdf?.hidden) chip(labels.pdfHidden);
 			item.querySelector('[data-action="up"]').disabled = index === 0;
 			item.querySelector('[data-action="down"]').disabled = index === active.length - 1;
 			item.querySelector('[aria-haspopup]').setAttribute('aria-label', labels.fieldActions.replace('%s', field.label));
@@ -877,7 +901,7 @@
 		const body = el('div', undefined, 'tbreg-field-body'); details.append(body);
 		const navigation = el('div', undefined, 'tbreg-field-tabs'); navigation.setAttribute('role', 'tablist'); navigation.setAttribute('aria-label', field.label); navigation.dataset.tbregUi = ''; body.append(navigation);
 		const panels = {};
-		const names = ['general', ...(isChoice(field) ? ['options'] : []), ...(['number', 'date', 'time'].includes(field.type) || hasLength(field.type) || hasPattern(field.type) ? ['validation'] : []), 'advanced'];
+		const names = ['general', ...(isChoice(field) ? ['options'] : []), ...(['number', 'date', 'time'].includes(field.type) || hasLength(field.type) || hasPattern(field.type) ? ['validation'] : []), 'advanced', 'pdf'];
 		const activate = name => {
 			sections.set(field.key, name);
 			[...navigation.children].forEach(tab => { const active = tab.dataset.section === name; tab.setAttribute('aria-selected', String(active)); tab.tabIndex = active ? 0 : -1; panels[tab.dataset.section].hidden = !active; });
@@ -910,6 +934,27 @@
 		if (roles.length) { const choices = { '': labels.none }; roles.forEach(role => { choices[role] = labels[role]; }); control(advanced, labels.role, field.role || '', value => { field.role = value || null; }, choices); }
 		control(advanced, labels.css_class, field.css_class || '', value => { field.css_class = value; });
 		if (field.type === 'hidden') control(advanced, labels.queryParam, field.query_param || '', value => { field.query_param = value; });
+		const pdfPanel = el('div', undefined, 'tbreg-field-grid'); panels.pdf.append(pdfPanel);
+		const ensurePdf = () => { if (!field.pdf) field.pdf = { ...pdfDefaults }; return field.pdf; };
+		const pdfChoice = (label, key, options) => control(pdfPanel, label, field.pdf?.[key] ?? pdfDefaults[key], value => { ensurePdf()[key] = key === 'columns' ? Number(value) : value; }, options);
+		const pdfCheck = (label, key) => {
+			const line = el('label', undefined, 'tbreg-checkbox tbreg-switch'); const input = el('input'); input.type = 'checkbox'; input.checked = !!field.pdf?.[key];
+			input.addEventListener('change', () => { ensurePdf()[key] = input.checked; sync(); }); line.append(input, document.createTextNode(label)); pdfPanel.append(line);
+		};
+		pdfCheck(labels.pdfHidden, 'hidden');
+		if (field.type === 'heading') pdfCheck(labels.pdfHideTitle, 'hide_title');
+		else {
+			// Ancho, ayuda y negrita no aplican a un título: abre una caja completa.
+			pdfChoice(labels.pdfWidth, 'width', { inherit: labels.inherit, full: labels.full, half: labels.half, third: labels.third, two_thirds: labels.two_thirds });
+			pdfCheck(labels.pdfHelp, 'help');
+			pdfChoice(labels.pdfLabelBold, 'label_bold', { inherit: labels.inherit, yes: labels.yes, no: labels.no });
+		}
+		if (isChoice(field)) {
+			pdfChoice(labels.pdfColumns, 'columns', { 0: labels.auto, 1: '1', 2: '2', 3: '3', 4: '4' });
+			pdfChoice(labels.pdfOrder, 'column_order', { rows: labels.rows, columns: labels.columns });
+			pdfChoice(labels.pdfStriped, 'striped', { inherit: labels.inherit, yes: labels.yes, no: labels.no });
+			pdfCheck(labels.pdfOther, 'other_line');
+		}
 		const keyHost = el('div', undefined, 'tbreg-full tbreg-key-control'); keyHost.dataset.tbregUi = '';
 		const keyLabel = el('label', labels.key); const keyInput = el('input', undefined, 'tbreg-key'); keyInput.readOnly = true; keyInput.value = field.key; keyInput.id = 'tbreg-key-' + field.key; keyLabel.htmlFor = keyInput.id;
 		const keyStatus = el('p', undefined, 'description'); keyStatus.setAttribute('role', 'status'); keyStatus.setAttribute('aria-live', 'polite');

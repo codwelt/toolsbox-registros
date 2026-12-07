@@ -107,13 +107,16 @@ final class EnrollmentPdf {
 		if ( 'japanese' === $this->design['page_format'] ) {
 			return ( new CompactEnrollmentPdf() )->build( $form, $entry, $values );
 		}
-		$this->colors       = array(
+		$this->colors      = array(
 			'primary' => PdfDesign::rgb( $this->design['primary_color'] ),
 			'accent'  => PdfDesign::rgb( $this->design['accent_color'] ),
 		);
-		$this->logo         = PdfDesign::logo( $this->design['logo_id'] );
+		$this->logo        = PdfDesign::logo( $this->design['logo_id'] );
+		$fallback_font     = PdfDesign::font( (int) ( $this->design['fallback_font_id'] ?? 0 ) );
+		$fallback_resource = null === $fallback_font ? 'F1' : $this->pdf->add_font( $fallback_font );
+		$this->pdf->set_default_fallback( $fallback_resource );
 		$title_font         = PdfDesign::font( (int) ( $this->design['title_font_id'] ?? 0 ) );
-		$this->title_font   = null === $title_font ? 'F1' : $this->pdf->add_font( $title_font );
+		$this->title_font   = null === $title_font ? 'F1' : $this->pdf->add_font( $title_font, $fallback_resource );
 		$this->header_label = new PdfHeaderLabel( $this->pdf, $form, $this->design, $values, $this->title_font );
 		$this->background   = PdfDesign::background( $this->design['page_background'], $this->design['page_background_id'] );
 		$this->title        = '' !== $this->design['title'] ? $this->design['title'] : wp_strip_all_tags( get_bloginfo( 'name' ) );

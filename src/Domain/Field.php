@@ -43,8 +43,9 @@ final class Field {
 	 * @throws \InvalidArgumentException Si el esquema no es válido.
 	 */
 	public static function fromArray( array $data ): self {
-		$key  = $data['key'] ?? '';
-		$type = $data['type'] ?? '';
+		$key         = $data['key'] ?? '';
+		$type        = $data['type'] ?? '';
+		$pdf_present = array_key_exists( 'pdf', $data );
 		if ( ! is_string( $key ) || ! preg_match( '/^[a-z0-9_]{3,64}$/D', $key ) ) {
 			throw new \InvalidArgumentException( __( 'El identificador del campo no es válido.', 'toolsbox-registros' ) );
 		}
@@ -210,6 +211,56 @@ final class Field {
 			throw new \InvalidArgumentException( __( 'El patrón de validación no es válido.', 'toolsbox-registros' ) );
 		}
 		$result['validation']['pattern'] = $pattern;
+		if ( $pdf_present ) {
+			$pdf = $data['pdf'];
+			if ( ! is_array( $pdf ) ) {
+				throw new \InvalidArgumentException( __( 'Los ajustes del campo para el PDF deben ser un objeto.', 'toolsbox-registros' ) );
+			}
+			$allowed_widths = array( 'inherit', 'full', 'half', 'third', 'two_thirds' );
+			$pdf_defaults   = array(
+				'hidden'       => false,
+				'width'        => 'inherit',
+				'help'         => false,
+				'label_bold'   => 'inherit',
+				'columns'      => 0,
+				'column_order' => 'rows',
+				'striped'      => 'inherit',
+				'other_line'   => false,
+				'hide_title'   => false,
+			);
+			foreach ( $pdf_defaults as $name => $default_value ) {
+				$value = $pdf[ $name ] ?? $default_value;
+				if ( in_array( $name, array( 'hidden', 'help', 'other_line', 'hide_title' ), true ) && ! is_bool( $value ) ) {
+					throw new \InvalidArgumentException( __( 'Las opciones booleanas del PDF del campo no son válidas.', 'toolsbox-registros' ) );
+				}
+				if ( 'width' === $name && ( ! is_string( $value ) || ! in_array( $value, $allowed_widths, true ) ) ) {
+					throw new \InvalidArgumentException( __( 'El ancho del campo en el PDF no es válido.', 'toolsbox-registros' ) );
+				}
+				if ( 'label_bold' === $name && ( ! is_string( $value ) || ! in_array( $value, array( 'inherit', 'yes', 'no' ), true ) ) ) {
+					throw new \InvalidArgumentException( __( 'La negrita de la etiqueta en el PDF no es válida.', 'toolsbox-registros' ) );
+				}
+				if ( 'columns' === $name && ( ! is_int( $value ) || $value < 0 || $value > 4 ) ) {
+					throw new \InvalidArgumentException( __( 'El número de columnas del campo en el PDF no es válido.', 'toolsbox-registros' ) );
+				}
+				if ( 'column_order' === $name && ( ! is_string( $value ) || ! in_array( $value, array( 'rows', 'columns' ), true ) ) ) {
+					throw new \InvalidArgumentException( __( 'El orden de las opciones en el PDF no es válido.', 'toolsbox-registros' ) );
+				}
+				if ( 'striped' === $name && ( ! is_string( $value ) || ! in_array( $value, array( 'inherit', 'yes', 'no' ), true ) ) ) {
+					throw new \InvalidArgumentException( __( 'Las filas alternadas del campo en el PDF no son válidas.', 'toolsbox-registros' ) );
+				}
+				$pdf[ $name ] = $value;
+			}
+			if ( 'heading' !== $type && $pdf['hide_title'] ) {
+				throw new \InvalidArgumentException( __( 'Solo los títulos de sección pueden ocultarse en el PDF.', 'toolsbox-registros' ) );
+			}
+			if ( ! $choice && ( 0 !== $pdf['columns'] || 'rows' !== $pdf['column_order'] || 'inherit' !== $pdf['striped'] || $pdf['other_line'] ) ) {
+				throw new \InvalidArgumentException( __( 'Las opciones de columnas y filas solo aplican a campos con opciones.', 'toolsbox-registros' ) );
+			}
+			if ( ! $choice && $pdf['other_line'] ) {
+				throw new \InvalidArgumentException( __( 'La línea «Otro» solo aplica a campos con opciones.', 'toolsbox-registros' ) );
+			}
+			$result['pdf'] = $pdf;
+		}
 		return new self( $result );
 	}
 

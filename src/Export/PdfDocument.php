@@ -43,6 +43,12 @@ final class PdfDocument {
 	 */
 	private array $fonts = array();
 	/**
+	 * Recurso usado después de una fuente propia y antes de la fuente incluida.
+	 *
+	 * @var string
+	 */
+	private string $default_fallback = '';
+	/**
 	 * Opacidades usadas, con su índice de ExtGState.
 	 *
 	 * @var array<string,int>
@@ -108,12 +114,29 @@ final class PdfDocument {
 	 * @return string Nombre del recurso para text() y width().
 	 */
 	public function add_font( array $font, string $fallback = 'F1' ): string {
+		$fallback = isset( $this->fonts[ $fallback ] ) ? $fallback : 'F1';
+		// La misma fuente con el mismo respaldo (p. ej. título y secciones) se incrusta una sola vez.
+		foreach ( $this->fonts as $existing => $known ) {
+			if ( ( $known['bytes'] ?? null ) === ( $font['bytes'] ?? '' ) && ( ( $known['fallback'] ?? '' ) === $fallback || $existing === $fallback ) ) {
+				return (string) $existing;
+			}
+		}
 		$name                      = 'F' . ( count( $this->fonts ) + 2 );
-		$font['fallback']          = isset( $this->fonts[ $fallback ] ) ? $fallback : 'F1';
+		$font['fallback']          = $fallback;
 		$font['subset']            = true;
 		$this->fonts[ $name ]      = $font;
 		$this->characters[ $name ] = array();
 		return $name;
+	}
+
+	/**
+	 * Define la fuente global para caracteres que falten en F1.
+	 *
+	 * @param string $font Recurso registrado o F1 para desactivar.
+	 * @return void
+	 */
+	public function set_default_fallback( string $font ): void {
+		$this->default_fallback = isset( $this->fonts[ $font ] ) ? $font : '';
 	}
 
 	/**
@@ -125,7 +148,26 @@ final class PdfDocument {
 	 */
 	private function font_for( string $char, string $font ): string {
 		$code = mb_ord( $char );
-		for ( $hops = 0; 'F1' !== $font && isset( $this->fonts[ $font ] ) && $hops < 8; $hops++ ) {
+		$seen = array();
+		for ( $hops = 0; $hops < 8; $hops++ ) {
+			if ( isset( $seen[ $font ] ) ) {
+				return 'F1';
+			}
+			$seen[ $font ] = true;
+			if ( 'F1' === $font ) {
+				// La incluida primero: la fuente de respaldo solo cubre lo que DejaVu no tiene.
+				if ( isset( $this->metrics['chars'][ $code ] ) ) {
+					return 'F1';
+				}
+				if ( '' !== $this->default_fallback && ! isset( $seen[ $this->default_fallback ] ) ) {
+					$font = $this->default_fallback;
+					continue;
+				}
+				return 'F1';
+			}
+			if ( ! isset( $this->fonts[ $font ] ) ) {
+				return 'F1';
+			}
 			if ( isset( $this->fonts[ $font ]['chars'][ $code ] ) ) {
 				return $font;
 			}
@@ -205,6 +247,56 @@ final class PdfDocument {
 			$x                          += $this->width( $run, $size, $use );
 		}
 	}
+
+	/**
+	 * Dibuja un tramo con cursiva y/o subrayado, conservando el respaldo CID.
+	 *
+	 * @param string $text      Texto.
+	 * @param float  $x         Posición horizontal.
+	 * @param float  $y         Línea base desde arriba.
+	 * @param float  $size      Tamaño.
+	 * @param string $color     Color.
+	 * @param bool   $bold      Negrita.
+	 * @param bool   $italic    Cursiva simulada.
+	 * @param bool   $underline Subrayado.
+	 * @param string $font      Fuente.
+	 * @return void
+	 */
+	public function styled_text( string $text, float $x, float $y, float $size, string $color, bool $bold = false, bool $italic = false, bool $underline = false, string $font = 'F1' ): void {
+		if ( ! $italic && ! $underline ) {
+			$this->text( $text, $x, $y, $size, $color, $bold, $font );
+			return;
+		}
+		$font = isset( $this->fonts[ $font ] ) ? $font : 'F1';
+		$runs = array();
+		foreach ( mb_str_split( SpreadsheetText::clean( $text ) ) as $char ) {
+			$use = $this->font_for( $char, $font );
+			if ( array() !== $runs && end( $runs )[0] === $use ) {
+				$runs[ count( $runs ) - 1 ][1] .= $char;
+			} else {
+				$runs[] = array( $use, $char );
+			}
+		}
+		$cursor = $x;
+		foreach ( $runs as list( $use, $run ) ) {
+			$hex = '';
+			foreach ( mb_str_split( $run ) as $char ) {
+				if ( ! isset( $this->characters[ $use ][ $char ] ) ) {
+					$this->characters[ $use ][ $char ] = count( $this->characters[ $use ] ) + 1;
+				}
+				$hex .= sprintf( '%04X', $this->characters[ $use ][ $char ] );
+			}
+			$mode                        = $bold ? sprintf( '%s RG 2 Tr %.2F w ', $color, $size * 0.04 ) : '0 Tr ';
+			$matrix                      = $italic ? '1 0 0.21 1' : '1 0 0 1';
+			$this->pages[ $this->page ] .= sprintf( "BT /%s %.2F Tf %s rg %s%s %.2F %.2F Tm <%s> Tj ET\n", $use, $size, $color, $mode, $matrix, $cursor, $this->page_height - $y, $hex );
+			$cursor                     += $this->width( $run, $size, $use );
+		}
+		if ( $underline ) {
+			// Debajo de la línea base (en el PDF la y crece hacia arriba).
+			$base                        = $this->page_height - $y - max( 1.0, $size * 0.12 );
+			$this->pages[ $this->page ] .= sprintf( "q %s RG %.2F w %.2F %.2F m %.2F %.2F l S Q\n", $color, max( 0.35, $size * 0.045 ), $x, $base, $cursor, $base );
+		}
+	}
 	/**
 	 * Dibuja el contorno de un rectángulo.
 	 *
@@ -218,6 +310,22 @@ final class PdfDocument {
 	 */
 	public function outline( float $x, float $y, float $width, float $height, string $color, float $line = 0.75 ): void {
 		$this->pages[ $this->page ] .= sprintf( "q %s RG %.2F w %.2F %.2F %.2F %.2F re S Q\n", $color, $line, $x, $this->page_height - $y - $height, $width, $height ); }
+
+	/**
+	 * Dibuja una línea discontinua y restaura el estado gráfico del documento.
+	 *
+	 * @param float  $x     Inicio.
+	 * @param float  $y     Línea base desde arriba.
+	 * @param float  $width Ancho.
+	 * @param string $color Color.
+	 * @param float  $line  Grosor.
+	 * @param float  $dot   Longitud del punto.
+	 * @param float  $gap   Separación.
+	 * @return void
+	 */
+	public function dotted_line( float $x, float $y, float $width, string $color, float $line = 0.6, float $dot = 1.2, float $gap = 2.4 ): void {
+		$this->pages[ $this->page ] .= sprintf( "q %s RG %.2F w [%.2F %.2F] 0 d %.2F %.2F m %.2F %.2F l S Q\n", $color, $line, $dot, $gap, $x, $this->page_height - $y, $x + $width, $this->page_height - $y );
+	}
 	/**
 	 * Dibuja un contorno redondeado.
 	 *
@@ -459,6 +567,18 @@ final class PdfDocument {
 		}
 		$this->photos[ $this->page ][] = $jpeg;
 		$this->pages[ $this->page ]   .= sprintf( "q %.2F 0 0 %.2F 0 0 cm /Im%d Do Q\n", $this->page_width, $this->page_height, count( $this->photos[ $this->page ] ) - 1 );
+	}
+	/**
+	 * Inserta una imagen a todo el ancho, pegada al borde superior y sin deformarla.
+	 *
+	 * @param string $jpeg JPEG previamente validado.
+	 * @return void
+	 */
+	public function background_top( string $jpeg ): void {
+		if ( '' === $jpeg ) {
+			return;
+		}
+		$this->photo( $jpeg, 0, 0, $this->page_width, $this->page_height );
 	}
 	/**
 	 * Empaqueta objetos, streams y tabla xref sin dependencias.

@@ -348,7 +348,8 @@ test('ajustes muestran solo controles compatibles y limpian valores al cambiar e
 	assert.equal(state()[0].role,null);assert.equal(state()[0].validation.pattern,null);assert.equal(state()[0].validation.minlength,null);
 	input(card,'type','date'); card=d.querySelector('.tbreg-field'); assert.equal(has(card,'min').querySelector('input').type,'date'); assert.equal(has(card,'placeholder'),undefined);
 	input(card,'type','consent'); card=d.querySelector('.tbreg-field');assert.equal(card.querySelector('.tbreg-checkbox input').disabled,true);assert.equal(card.querySelector('[data-default-key]'),null);assert.equal(state()[0].required,true);
-	input(card,'type','heading');card=d.querySelector('.tbreg-field');assert.equal(has(card,'width'),undefined);assert.equal(card.querySelector('.tbreg-checkbox'),null);assert.equal(state()[0].required,false);
+	input(card,'type','heading');card=d.querySelector('.tbreg-field');assert.equal(has(card,'width'),undefined);assert.equal(card.querySelector('.tbreg-field-section:not([id$="-pdf-panel"]) .tbreg-checkbox'),null);
+	const pdfPanel=card.querySelector('[id$="-pdf-panel"]');assert.equal(pdfPanel.querySelectorAll('.tbreg-checkbox').length,2);assert.equal(pdfPanel.querySelector('select'),null);assert.equal(state()[0].required,false);
 	dom.window.close();
 });
 test('predeterminados usan opciones visibles y se actualizan al renombrar o eliminar', () => {
@@ -374,7 +375,7 @@ test('pestañas internas con flechas y clave copiable no ensucian ni cambian el 
 	const { dom, w, d, state, click } = setup([textField]); const before = state(); const card = d.querySelector('.tbreg-field');
 	card.querySelector('summary').click(); const tab = card.querySelector('[data-section="general"]');
 	tab.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true }));
-	assert.equal(d.activeElement.dataset.section, 'advanced'); assert.equal(d.getElementById(d.activeElement.getAttribute('aria-controls')).hidden, false);
+	assert.equal(d.activeElement.dataset.section, 'pdf'); assert.equal(d.getElementById(d.activeElement.getAttribute('aria-controls')).hidden, false);
 	assert.equal(d.querySelector('[data-tab="fields"]').getAttribute('aria-selected'), 'true');
 	let copied; Object.defineProperty(w.navigator, 'clipboard', { value: { writeText: async value => { copied = value; } } });
 	click(card, 'copyKey'); await new Promise(setImmediate); assert.equal(copied, textField.key); assert.equal(card.querySelector('.tbreg-key').readOnly, true);
@@ -632,8 +633,11 @@ test('datos insertados se incluyen en POST aunque luego se apaguen las notificac
 	for (const [name, value] of post) {
 		if (!name.startsWith('tbreg_settings[')) continue;
 		const keys = [...name.matchAll(/\[([^\]]+)\]/g)].map(match => match[1]); let current = settings;
-		keys.slice(0, -1).forEach(key => { current = current[key] ||= {}; }); current[keys.at(-1)] = value;
+		keys.slice(0, -1).forEach(key => { current = current[key] ||= {}; });
+		// «name[]» llega a PHP como lista, igual que en el guardado real.
+		if (name.endsWith('[]')) (current[keys.at(-1)] ||= []).push(value); else current[keys.at(-1)] = value;
 	}
+	assert.deepEqual(settings.pdf.block_order, ['fields', 'logistics', 'conditions', 'intro', 'terms', 'office', 'consent', 'closing', 'signatures']);
 	assert.equal(settings.notify_admin.subject, 'Alta {event_name}{field:f_name}'); assert.equal(settings.confirm_attendee.body, '<p>Hola {field:f_name}</p>{all_fields}');
 	assert.equal(settings.notify_admin.enabled, undefined); assert.equal(settings.confirm_attendee.enabled, undefined); assert.equal(settings.waitlist, '1');
 	fs.writeFileSync(path.join(fixtureDir, 'dom-settings-post.json'), JSON.stringify({ settings, mode: post.get('tbreg_after_submit') })); dom.window.close();

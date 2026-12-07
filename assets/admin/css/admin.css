@@ -572,6 +572,10 @@
 .tbreg-page-diagram { margin: 0; text-align: center; }
 .tbreg-page-diagram figcaption { margin-top: 6px; color: #50575e; font-size: 12px; }
 .tbreg-page-sheet { position: relative; width: 204px; height: 264px; margin: 0 auto; overflow: hidden; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+.tbreg-pdf-block-order ol { margin: 8px 0 0; max-width: 520px; padding: 0; }
+.tbreg-pdf-block-order li { align-items: center; background: #fff; border: 1px solid #ccd0d4; cursor: grab; display: flex; gap: 8px; list-style: none; margin: -1px 0 0; padding: 8px 10px; }
+.tbreg-pdf-block-order li:focus { box-shadow: 0 0 0 2px #2271b1; outline: none; position: relative; z-index: 1; }
+.tbreg-pdf-block-order li.is-dragged { opacity: .55; }
 .tbreg-page-sheet img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; opacity: .9; }
 .tbreg-page-band { position: absolute; top: 0; left: 0; right: 0; height: 16px; background: var(--band); }
 .tbreg-page-top, .tbreg-page-bottom { position: absolute; left: 0; right: 0; display: flex; align-items: flex-end; justify-content: center; background: repeating-linear-gradient(135deg, rgba(34,113,177,.16) 0 4px, rgba(34,113,177,.06) 4px 8px); border-color: #2271b1; border-style: dashed; border-width: 0; font-size: 9px; color: #135e96; }

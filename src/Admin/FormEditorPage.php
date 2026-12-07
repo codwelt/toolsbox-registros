@@ -189,14 +189,34 @@ final class FormEditorPage {
 				list( $raw['pdf']['template'], $raw['pdf']['page_format'] ) = $kinds[ $pdf_kind ];
 			}
 			$pdf_defaults = \Codwelt\ToolsBoxRegistros\Export\PdfDesign::defaults();
-			foreach ( array( 'show_options', 'photo_box', 'watermark', 'title_bold', 'title_uppercase', 'header_uppercase', 'header_bold', 'header_all_pages' ) as $name ) {
+			foreach ( array( 'show_options', 'photo_box', 'watermark', 'show_form_title', 'title_bold', 'title_uppercase', 'header_uppercase', 'header_bold', 'header_all_pages', 'subtitle_bold', 'subtitle_uppercase', 'page_numbers' ) as $name ) {
 				$value = $raw['pdf'][ $name ] ?? '0';
 				if ( ! in_array( $value, array( '0', '1', false, true ), true ) ) {
 					throw new \InvalidArgumentException( esc_html__( 'Una opción del diseño del PDF no es válida.', 'toolsbox-registros' ) );
 				}
 				$raw['pdf'][ $name ] = '1' === $value || true === $value;
 			}
-			$logo = filter_var( $raw['pdf']['logo_id'] ?? '0', FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 0 ) ) );
+			$page_size = $raw['pdf']['page_size'] ?? $pdf_defaults['page_size'];
+			if ( ! is_string( $page_size ) || ! in_array( $page_size, array( 'letter', 'legal', 'oficio', 'a4', 'custom' ), true ) ) {
+				throw new \InvalidArgumentException( esc_html__( 'El tamaño de página del PDF no es válido.', 'toolsbox-registros' ) );
+			}
+			$raw['pdf']['page_size'] = $page_size;
+			$background_fit          = $raw['pdf']['background_fit'] ?? $pdf_defaults['background_fit'];
+			if ( ! is_string( $background_fit ) || ! in_array( $background_fit, array( 'page', 'top' ), true ) ) {
+				throw new \InvalidArgumentException( esc_html__( 'El ajuste del fondo del PDF no es válido.', 'toolsbox-registros' ) );
+			}
+			$raw['pdf']['background_fit'] = $background_fit;
+			$page_order                   = $raw['pdf']['block_order'] ?? $pdf_defaults['block_order'];
+			if ( ! is_array( $page_order ) ) {
+				throw new \InvalidArgumentException( esc_html__( 'El orden de las partes del PDF no es válido.', 'toolsbox-registros' ) );
+			}
+			foreach ( $page_order as $block ) {
+				if ( ! is_string( $block ) || ! in_array( sanitize_key( $block ), \Codwelt\ToolsBoxRegistros\Export\PdfDesign::BLOCK_ORDER, true ) ) {
+					throw new \InvalidArgumentException( esc_html__( 'El orden de las partes del PDF no es válido.', 'toolsbox-registros' ) );
+				}
+			}
+			$raw['pdf']['block_order'] = array_values( array_map( 'sanitize_key', $page_order ) );
+			$logo                      = filter_var( $raw['pdf']['logo_id'] ?? '0', FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 0 ) ) );
 			if ( false === $logo ) {
 				throw new \InvalidArgumentException( esc_html__( 'El logo del PDF no es válido.', 'toolsbox-registros' ) );
 			}
@@ -206,7 +226,7 @@ final class FormEditorPage {
 				throw new \InvalidArgumentException( esc_html__( 'La imagen del membrete no es válida.', 'toolsbox-registros' ) );
 			}
 			$raw['pdf']['page_background_id'] = $background_id;
-			foreach ( array( 'title_font_id', 'header_font_id' ) as $name ) {
+			foreach ( array( 'title_font_id', 'fallback_font_id', 'body_font_id', 'section_font_id', 'subtitle_font_id', 'header_font_id' ) as $name ) {
 				$font_id = filter_var( $raw['pdf'][ $name ] ?? '0', FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 0 ) ) );
 				if ( false === $font_id ) {
 					throw new \InvalidArgumentException( esc_html__( 'La fuente elegida para el PDF no es válida.', 'toolsbox-registros' ) );
@@ -222,14 +242,19 @@ final class FormEditorPage {
 				}
 				$raw['pdf'][ $name ] = $font_id;
 			}
-			foreach ( array( 'title_size', 'header_size', 'header_top', 'header_margin' ) as $name ) {
+			foreach ( array( 'title_size', 'subtitle_size', 'header_size', 'header_top', 'header_margin', 'page_height', 'office_label_size' ) as $name ) {
 				$number = filter_var( $raw['pdf'][ $name ] ?? (string) $pdf_defaults[ $name ], FILTER_VALIDATE_INT );
 				if ( false === $number ) {
 					throw new \InvalidArgumentException( esc_html__( 'Un tamaño o una posición del PDF no es válido.', 'toolsbox-registros' ) );
 				}
 				$raw['pdf'][ $name ] = $number;
 			}
-			$raw['pdf']['title_color'] = $raw['pdf']['title_color'] ?? '';
+			if ( $raw['pdf']['page_height'] < 792 || $raw['pdf']['page_height'] > 2000 ) {
+				throw new \InvalidArgumentException( esc_html__( 'El alto personalizado de la página debe estar entre 792 y 2000 pt.', 'toolsbox-registros' ) );
+			}
+			$raw['pdf']['title_color']     = $raw['pdf']['title_color'] ?? '';
+			$raw['pdf']['subtitle_color']  = $raw['pdf']['subtitle_color'] ?? '';
+			$raw['pdf']['highlight_color'] = $raw['pdf']['highlight_color'] ?? '';
 			foreach ( array(
 				'top_margin'    => 0,
 				'bottom_margin' => 0,
@@ -756,6 +781,33 @@ final class FormEditorPage {
 								</div>
 								<div data-tbreg-dependent="pdf_enrollment"><?php $this->logo_control( $design['logo_id'] ); ?></div>
 							</div>
+							<div class="tbreg-settings-grid">
+								<?php
+								$this->select_control(
+									'tbreg_settings[pdf][page_size]',
+									__( 'Tamaño de página', 'toolsbox-registros' ),
+									$design['page_size'],
+									array(
+										'letter' => __( 'Carta', 'toolsbox-registros' ),
+										'legal'  => __( 'Legal', 'toolsbox-registros' ),
+										'oficio' => __( 'Oficio', 'toolsbox-registros' ),
+										'a4'     => __( 'A4', 'toolsbox-registros' ),
+										'custom' => __( 'Personalizado', 'toolsbox-registros' ),
+									)
+								);
+								$this->control( 'tbreg_settings[pdf][page_height]', __( 'Alto personalizado (pt)', 'toolsbox-registros' ), (string) $design['page_height'], 'number' );
+								$this->select_control(
+									'tbreg_settings[pdf][background_fit]',
+									__( 'Ajuste del fondo', 'toolsbox-registros' ),
+									$design['background_fit'],
+									array(
+										'page' => __( 'Estirar a toda la página', 'toolsbox-registros' ),
+										'top'  => __( 'Ancho completo, pegado arriba', 'toolsbox-registros' ),
+									)
+								);
+								?>
+							</div>
+							<p class="description"><?php esc_html_e( 'Para un formato de una sola hoja larga como el del cliente, usa Personalizado con unos 1550 pt.', 'toolsbox-registros' ); ?></p>
 							<div class="tbreg-pdf-colors">
 								<?php
 								$this->control( 'tbreg_settings[pdf][primary_color]', __( 'Color principal', 'toolsbox-registros' ), $design['primary_color'], 'color' );
@@ -765,10 +817,24 @@ final class FormEditorPage {
 							<div data-tbreg-dependent="pdf_enrollment">
 								<?php
 								$this->checkbox_control( 'tbreg_settings[pdf][watermark]', __( 'Usar el logo como marca de agua de fondo', 'toolsbox-registros' ), $design['watermark'] );
-								$this->control( 'tbreg_settings[pdf][title]', __( 'Título del documento', 'toolsbox-registros' ), $design['title'] );
+								$this->merge_control( 'tbreg_settings[pdf][title]', __( 'Título del documento', 'toolsbox-registros' ), $design['title'], 'text', 'tbreg-pdf-document-title' );
 								echo '<p class="description">' . esc_html__( 'Si lo dejas vacío, el formato por secciones usa «Formato de inscripción y matrícula» y el clásico, el nombre del sitio.', 'toolsbox-registros' ) . '</p>';
 								$this->title_style_control( $design );
-								$this->control( 'tbreg_settings[pdf][subtitle]', __( 'Subtítulo (una línea por renglón)', 'toolsbox-registros' ), $design['subtitle'], 'textarea' );
+								?>
+								<div class="tbreg-settings-grid">
+					<?php $this->font_picker( 'fallback', (int) $design['fallback_font_id'] ); ?>
+									<?php $this->font_picker( 'body', (int) $design['body_font_id'] ); ?>
+									<?php $this->font_picker( 'section', (int) $design['section_font_id'] ); ?>
+								</div>
+								<?php
+								$this->checkbox_control( 'tbreg_settings[pdf][show_form_title]', __( 'Mostrar el nombre del formulario debajo de la fecha', 'toolsbox-registros' ), (bool) $design['show_form_title'] );
+								$this->merge_control( 'tbreg_settings[pdf][subtitle]', __( 'Subtítulo (una línea por renglón)', 'toolsbox-registros' ), $design['subtitle'], 'textarea', 'tbreg-pdf-subtitle' );
+								$this->subtitle_style_control( $design );
+								// Opcional: sin personalizar, el resaltado usa el color del texto que lo rodea.
+								$highlight_custom = '' !== (string) $design['highlight_color'];
+								echo '<div class="tbreg-control tbreg-style-color" role="group" aria-label="' . esc_attr__( 'Color del resaltado [[texto]]', 'toolsbox-registros' ) . '"><span>' . esc_html__( 'Color del resaltado [[texto]]', 'toolsbox-registros' ) . '</span><span class="tbreg-style-color-row">';
+								echo '<label><input type="checkbox" data-tbreg-color-toggle' . checked( $highlight_custom, true, false ) . '> ' . esc_html__( 'Personalizar', 'toolsbox-registros' ) . '</label>';
+								echo '<input type="color" name="tbreg_settings[pdf][highlight_color]" value="' . esc_attr( $highlight_custom ? (string) $design['highlight_color'] : (string) $design['primary_color'] ) . '" aria-label="' . esc_attr__( 'Color del resaltado [[texto]]', 'toolsbox-registros' ) . '"' . disabled( ! $highlight_custom, true, false ) . '></span></div>';
 								echo '<p class="description">' . esc_html__( 'Si lo dejas vacío se usa «Formato de inscripción y matrícula» y el nombre del formulario. Los caracteres japoneses, chinos o coreanos solo se imprimen con una fuente propia que los tenga.', 'toolsbox-registros' ) . '</p>';
 								$this->header_label_control( $design, $data['fields'] ?? array() );
 								?>
@@ -782,6 +848,8 @@ final class FormEditorPage {
 							<div data-tbreg-dependent="pdf_receipt"><?php $this->control( 'tbreg_settings[receipt_text]', __( 'Texto de la segunda página', 'toolsbox-registros' ), $settings['receipt_text'], 'textarea' ); ?></div>
 							<div data-tbreg-dependent="pdf_enrollment">
 								<?php
+								$this->checkbox_control( 'tbreg_settings[pdf][page_numbers]', __( 'Mostrar números de página', 'toolsbox-registros' ), $design['page_numbers'] );
+								$this->block_order_control( $design['block_order'] );
 								$this->checkbox_control( 'tbreg_settings[pdf][show_options]', __( 'Mostrar todas las opciones con casillas y marcar las elegidas', 'toolsbox-registros' ), $design['show_options'] );
 								$this->checkbox_control( 'tbreg_settings[pdf][photo_box]', __( 'Incluir recuadro para la foto', 'toolsbox-registros' ), $design['photo_box'] );
 								echo '<p class="description">' . esc_html__( 'Consejo: los campos de opciones de medio o tercio de ancho se imprimen lado a lado. Si las opciones tienen la forma «Fila | Opción» (por ejemplo «Sábados | 8:00 a 11:00»), se imprimen como cuadrícula.', 'toolsbox-registros' ) . '</p>';
@@ -790,6 +858,26 @@ final class FormEditorPage {
 								$this->control( 'tbreg_settings[pdf][office_fields]', __( 'Espacio de uso exclusivo de la institución (un dato por línea)', 'toolsbox-registros' ), $design['office_fields'], 'textarea' );
 								echo '</div>';
 								$this->control( 'tbreg_settings[pdf][footer]', __( 'Pie de página', 'toolsbox-registros' ), $design['footer'] );
+								$this->select_control(
+									'tbreg_settings[pdf][office_style]',
+									__( 'Espacio de la institución', 'toolsbox-registros' ),
+									$design['office_style'],
+									array(
+										'box'   => __( 'En caja', 'toolsbox-registros' ),
+										'lines' => __( 'Solo líneas', 'toolsbox-registros' ),
+									)
+								);
+								$this->control( 'tbreg_settings[pdf][office_title]', __( 'Leyenda de la institución', 'toolsbox-registros' ), $design['office_title'] );
+								$this->control( 'tbreg_settings[pdf][office_label_size]', __( 'Tamaño de etiquetas (0: automático)', 'toolsbox-registros' ), (string) $design['office_label_size'], 'number' );
+								$this->select_control(
+									'tbreg_settings[pdf][signature_style]',
+									__( 'Firmas', 'toolsbox-registros' ),
+									$design['signature_style'],
+									array(
+										'box'   => __( 'En caja', 'toolsbox-registros' ),
+										'lines' => __( 'Solo líneas', 'toolsbox-registros' ),
+									)
+								);
 								?>
 								<div class="tbreg-info-box">
 									<p><?php esc_html_e( 'Los «Aspectos logísticos» y las «Condiciones de la matrícula» de la pestaña Inscripción ya se imprimen al final del PDF. Usa los campos de abajo solo para textos que deban salir únicamente en el PDF.', 'toolsbox-registros' ); ?></p>
@@ -799,6 +887,7 @@ final class FormEditorPage {
 									<?php
 									$this->control( 'tbreg_settings[pdf][intro]', __( 'Texto introductorio', 'toolsbox-registros' ), $design['intro'], 'textarea' );
 									$this->control( 'tbreg_settings[pdf][terms]', __( 'Condiciones adicionales', 'toolsbox-registros' ), $design['terms'], 'textarea' );
+									$this->control( 'tbreg_settings[pdf][closing_text]', __( 'Texto de cierre', 'toolsbox-registros' ), $design['closing_text'], 'textarea' );
 									echo '<p class="description">' . esc_html__( 'Empieza una línea con «## » para crear un título de sección. Encierra una línea entre ** para resaltarla en negrita.', 'toolsbox-registros' ) . '</p>';
 									?>
 								</details>
@@ -1067,6 +1156,33 @@ final class FormEditorPage {
 	}
 
 	/**
+	 * Renderiza el orden de los bloques del PDF por secciones.
+	 *
+	 * @param array<string> $order Orden normalizado.
+	 */
+	private function block_order_control( array $order ): void {
+		$labels = array(
+			'fields'     => __( 'Datos y campos', 'toolsbox-registros' ),
+			'office'     => __( 'Institución', 'toolsbox-registros' ),
+			'intro'      => __( 'Introducción', 'toolsbox-registros' ),
+			'logistics'  => __( 'Aspectos logísticos', 'toolsbox-registros' ),
+			'conditions' => __( 'Condiciones', 'toolsbox-registros' ),
+			'terms'      => __( 'Condiciones adicionales', 'toolsbox-registros' ),
+			'consent'    => __( 'Validación', 'toolsbox-registros' ),
+			'closing'    => __( 'Texto de cierre', 'toolsbox-registros' ),
+			'signatures' => __( 'Firmas', 'toolsbox-registros' ),
+		);
+		echo '<fieldset class="tbreg-pdf-block-order"><legend>' . esc_html__( 'Orden de las partes', 'toolsbox-registros' ) . '</legend><p class="description">' . esc_html__( 'Arrastra las partes para cambiar el orden. El formato por defecto conserva el orden actual.', 'toolsbox-registros' ) . '</p><ol data-tbreg-pdf-order>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Textos traducibles escapados individualmente.
+		foreach ( $order as $key ) {
+			if ( ! isset( $labels[ $key ] ) ) {
+				continue;
+			}
+			echo '<li draggable="true" tabindex="0"><span class="dashicons dashicons-menu" aria-hidden="true"></span><span>' . esc_html( $labels[ $key ] ) . '</span><input type="hidden" name="tbreg_settings[pdf][block_order][]" value="' . esc_attr( $key ) . '"></li>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Todas las variables se escapan en la expresión.
+		}
+		echo '</ol></fieldset>';
+	}
+
+	/**
 	 * Etiquetas de los estilos del PDF, agrupadas como se muestran en el editor.
 	 *
 	 * @return array<string,array<string,array{0:string,1?:array<string,string>}>>
@@ -1092,6 +1208,7 @@ final class FormEditorPage {
 				'section_title_size'       => array( __( 'Tamaño del título (pt)', 'toolsbox-registros' ) ),
 				'section_title_radius'     => array( __( 'Radio de la pestaña (pt)', 'toolsbox-registros' ) ),
 				'section_title_uppercase'  => array( __( 'Títulos en mayúsculas', 'toolsbox-registros' ) ),
+				'section_title_alignment'  => array( __( 'Alineación del título', 'toolsbox-registros' ), array( 'inherit' => __( 'Igual que los títulos', 'toolsbox-registros' ) ) + $align ),
 				'card_border_color'        => array( __( 'Borde de las cajas (sin personalizar: color de títulos de sección)', 'toolsbox-registros' ) ),
 				'card_border_width'        => array( __( 'Grosor del borde (pt, 0 sin borde)', 'toolsbox-registros' ) ),
 				'card_radius'              => array( __( 'Radio de las esquinas (pt)', 'toolsbox-registros' ) ),
@@ -1116,7 +1233,7 @@ final class FormEditorPage {
 				'group_spacing'          => array( __( 'Espacio extra antes de cada grupo de opciones (pt)', 'toolsbox-registros' ) ),
 			),
 			__( 'Campos de texto', 'toolsbox-registros' )  => array(
-				'input_style'      => array(
+				'input_style'          => array(
 					__( 'Estilo de los campos', 'toolsbox-registros' ),
 					array(
 						'underline' => __( 'Etiqueta arriba y línea debajo', 'toolsbox-registros' ),
@@ -1124,15 +1241,22 @@ final class FormEditorPage {
 						'box'       => __( 'Etiqueta arriba y recuadro', 'toolsbox-registros' ),
 					),
 				),
-				'label_color'      => array( __( 'Color de las etiquetas', 'toolsbox-registros' ) ),
-				'label_size'       => array( __( 'Tamaño de las etiquetas (pt)', 'toolsbox-registros' ) ),
-				'label_uppercase'  => array( __( 'Etiquetas en mayúsculas', 'toolsbox-registros' ) ),
-				'label_bold'       => array( __( 'Etiquetas en negrita', 'toolsbox-registros' ) ),
-				'value_color'      => array( __( 'Color de las respuestas', 'toolsbox-registros' ) ),
-				'input_line_color' => array( __( 'Color de líneas y recuadros', 'toolsbox-registros' ) ),
-				'input_line_width' => array( __( 'Grosor de líneas y recuadros (pt)', 'toolsbox-registros' ) ),
-				'input_background' => array( __( 'Fondo del recuadro (sin personalizar: transparente)', 'toolsbox-registros' ) ),
-				'input_radius'     => array( __( 'Radio del recuadro (pt)', 'toolsbox-registros' ) ),
+				'input_label_position' => array(
+					__( 'Posición de la etiqueta', 'toolsbox-registros' ),
+					array(
+						'above'  => __( 'Encima de la línea', 'toolsbox-registros' ),
+						'inline' => __( 'A la izquierda, en el mismo renglón', 'toolsbox-registros' ),
+					),
+				),
+				'label_color'          => array( __( 'Color de las etiquetas', 'toolsbox-registros' ) ),
+				'label_size'           => array( __( 'Tamaño de las etiquetas (pt)', 'toolsbox-registros' ) ),
+				'label_uppercase'      => array( __( 'Etiquetas en mayúsculas', 'toolsbox-registros' ) ),
+				'label_bold'           => array( __( 'Etiquetas en negrita', 'toolsbox-registros' ) ),
+				'value_color'          => array( __( 'Color de las respuestas', 'toolsbox-registros' ) ),
+				'input_line_color'     => array( __( 'Color de líneas y recuadros', 'toolsbox-registros' ) ),
+				'input_line_width'     => array( __( 'Grosor de líneas y recuadros (pt)', 'toolsbox-registros' ) ),
+				'input_background'     => array( __( 'Fondo del recuadro (sin personalizar: transparente)', 'toolsbox-registros' ) ),
+				'input_radius'         => array( __( 'Radio del recuadro (pt)', 'toolsbox-registros' ) ),
 			),
 			__( 'Casillas y radios', 'toolsbox-registros' ) => array(
 				'checkbox_position'     => array(
@@ -1164,18 +1288,32 @@ final class FormEditorPage {
 				'stripe_color'          => array( __( 'Color de las filas alternadas', 'toolsbox-registros' ) ),
 			),
 			__( 'Texto, fecha y foto', 'toolsbox-registros' ) => array(
-				'text_color'         => array( __( 'Color del texto general', 'toolsbox-registros' ) ),
-				'text_size'          => array( __( 'Tamaño del texto general (pt)', 'toolsbox-registros' ) ),
-				'muted_color'        => array( __( 'Color de textos secundarios', 'toolsbox-registros' ) ),
-				'date_style'         => array(
+				'text_color'             => array( __( 'Color del texto general', 'toolsbox-registros' ) ),
+				'text_size'              => array( __( 'Tamaño del texto general (pt)', 'toolsbox-registros' ) ),
+				'muted_color'            => array( __( 'Color de textos secundarios', 'toolsbox-registros' ) ),
+				'info_alignment'         => array(
+					__( 'Alineación del texto informativo', 'toolsbox-registros' ),
+					array(
+						'inherit' => __( 'Igual que textos', 'toolsbox-registros' ),
+						'left'    => __( 'Izquierda', 'toolsbox-registros' ),
+						'justify' => __( 'Justificado', 'toolsbox-registros' ),
+						'center'  => __( 'Centrado', 'toolsbox-registros' ),
+					),
+				),
+				'info_text_size'         => array( __( 'Tamaño propio del texto informativo (0: general)', 'toolsbox-registros' ) ),
+				'info_line_height'       => array( __( 'Interlineado del texto informativo (0: automático; 1,0–2,0: proporción)', 'toolsbox-registros' ) ),
+				'info_paragraph_gap'     => array( __( 'Espacio entre párrafos (pt)', 'toolsbox-registros' ) ),
+				'text_card_border_color' => array( __( 'Borde de cajas de texto (vacío: como las demás)', 'toolsbox-registros' ) ),
+				'text_card_border_width' => array( __( 'Grosor del borde de cajas de texto (pt)', 'toolsbox-registros' ) ),
+				'date_style'             => array(
 					__( 'Fecha de la cabecera', 'toolsbox-registros' ),
 					array(
 						'line' => __( 'Con línea', 'toolsbox-registros' ),
 						'box'  => __( 'En recuadro', 'toolsbox-registros' ),
 					),
 				),
-				'photo_border_color' => array( __( 'Borde del recuadro de foto', 'toolsbox-registros' ) ),
-				'photo_radius'       => array( __( 'Radio del recuadro de foto (pt)', 'toolsbox-registros' ) ),
+				'photo_border_color'     => array( __( 'Borde del recuadro de foto', 'toolsbox-registros' ) ),
+				'photo_radius'           => array( __( 'Radio del recuadro de foto (pt)', 'toolsbox-registros' ) ),
 			),
 		);
 	}
@@ -1196,11 +1334,33 @@ final class FormEditorPage {
 				),
 			),
 			array(
+				__( 'Alineación de secciones', 'toolsbox-registros' ),
+				array(
+					array( __( 'Igual que títulos', 'toolsbox-registros' ), array( 'section_title_alignment' => 'inherit' ) ),
+					array( __( 'Izquierda', 'toolsbox-registros' ), array( 'section_title_alignment' => 'left' ) ),
+					array( __( 'Centrada', 'toolsbox-registros' ), array( 'section_title_alignment' => 'center' ) ),
+					array( __( 'Derecha', 'toolsbox-registros' ), array( 'section_title_alignment' => 'right' ) ),
+				),
+			),
+			array(
 				__( 'Cómo se ven los datos', 'toolsbox-registros' ),
 				array(
 					array( __( 'Línea debajo', 'toolsbox-registros' ), array( 'input_style' => 'underline' ) ),
-					array( __( 'Mismo renglón', 'toolsbox-registros' ), array( 'input_style' => 'inline' ) ),
+					array(
+						__( 'Mismo renglón', 'toolsbox-registros' ),
+						array(
+							'input_style'          => 'inline',
+							'input_label_position' => 'inline',
+						),
+					),
 					array( __( 'Recuadro', 'toolsbox-registros' ), array( 'input_style' => 'box' ) ),
+				),
+			),
+			array(
+				__( 'Posición de las etiquetas', 'toolsbox-registros' ),
+				array(
+					array( __( 'Encima', 'toolsbox-registros' ), array( 'input_label_position' => 'above' ) ),
+					array( __( 'En el mismo renglón', 'toolsbox-registros' ), array( 'input_label_position' => 'inline' ) ),
 				),
 			),
 			array(
@@ -1583,6 +1743,44 @@ final class FormEditorPage {
 	}
 
 	/**
+	 * Fuente, tamaño, color y formato del subtítulo del PDF.
+	 *
+	 * @param array<string,mixed> $design Diseño guardado.
+	 * @return void
+	 */
+	private function subtitle_style_control( array $design ): void {
+		$sizes = array( '0' => __( 'Automático', 'toolsbox-registros' ) );
+		foreach ( \Codwelt\ToolsBoxRegistros\Export\PdfDesign::TITLE_SIZES as $size ) {
+			if ( $size > 0 ) {
+				/* translators: %d: tamaño en puntos. */
+				$sizes[ (string) $size ] = sprintf( __( '%d pt', 'toolsbox-registros' ), $size );
+			}
+		}
+		$color  = (string) $design['subtitle_color'];
+		$custom = '' !== $color;
+		?>
+		<fieldset class="tbreg-title-style tbreg-subtitle-style">
+			<legend><?php esc_html_e( 'Apariencia del subtítulo', 'toolsbox-registros' ); ?></legend>
+			<div class="tbreg-title-style-grid">
+				<?php $this->font_picker( 'subtitle', (int) $design['subtitle_font_id'] ); ?>
+				<?php $this->select_control( 'tbreg_settings[pdf][subtitle_size]', __( 'Tamaño', 'toolsbox-registros' ), (string) $design['subtitle_size'], $sizes ); ?>
+				<div class="tbreg-control tbreg-style-color" role="group" aria-label="<?php esc_attr_e( 'Color del subtítulo', 'toolsbox-registros' ); ?>">
+					<span><?php esc_html_e( 'Color', 'toolsbox-registros' ); ?></span>
+					<span class="tbreg-style-color-row">
+						<label><input type="checkbox" data-tbreg-color-toggle<?php checked( $custom ); ?>> <?php esc_html_e( 'Personalizar', 'toolsbox-registros' ); ?></label>
+						<input type="color" name="tbreg_settings[pdf][subtitle_color]" value="<?php echo esc_attr( $custom ? $color : (string) $design['primary_color'] ); ?>" aria-label="<?php esc_attr_e( 'Color del subtítulo', 'toolsbox-registros' ); ?>"<?php disabled( ! $custom ); ?>>
+					</span>
+				</div>
+				<div class="tbreg-title-flags">
+					<?php $this->checkbox_control( 'tbreg_settings[pdf][subtitle_bold]', __( 'Negrita', 'toolsbox-registros' ), (bool) $design['subtitle_bold'] ); ?>
+					<?php $this->checkbox_control( 'tbreg_settings[pdf][subtitle_uppercase]', __( 'Todo en mayúsculas', 'toolsbox-registros' ), (bool) $design['subtitle_uppercase'] ); ?>
+				</div>
+			</div>
+		</fieldset>
+		<?php
+	}
+
+	/**
 	 * Selector de una fuente .ttf de la biblioteca de medios.
 	 *
 	 * @param string $key Prefijo del ajuste: title o header.
@@ -1595,12 +1793,21 @@ final class FormEditorPage {
 		$file = is_string( $path ) ? wp_basename( $path ) : '';
 		?>
 		<div class="tbreg-control tbreg-pdf-font" data-tbreg-font-for="<?php echo esc_attr( $key ); ?>" data-url="<?php echo esc_url( (string) $url ); ?>">
-			<span><?php esc_html_e( 'Fuente', 'toolsbox-registros' ); ?></span>
+			<span>
+			<?php
+			$captions = array(
+				'fallback' => __( 'Fuente para caracteres que falten', 'toolsbox-registros' ),
+				'body'     => __( 'Fuente del texto (etiquetas, respuestas, opciones y textos)', 'toolsbox-registros' ),
+				'section'  => __( 'Fuente de los títulos de sección y de grupo', 'toolsbox-registros' ),
+			);
+			echo esc_html( $captions[ $key ] ?? __( 'Fuente', 'toolsbox-registros' ) );
+			?>
+			</span>
 			<input type="hidden" name="tbreg_settings[pdf][<?php echo esc_attr( $key ); ?>_font_id]" value="<?php echo esc_attr( (string) $id ); ?>">
-			<span class="tbreg-pdf-font-name"><span class="dashicons dashicons-editor-textcolor" aria-hidden="true"></span> <strong data-tbreg-font-name><?php echo esc_html( '' !== $file ? $file : ( 'header' === $key ? __( 'La misma del título', 'toolsbox-registros' ) : __( 'DejaVu Sans (incluida)', 'toolsbox-registros' ) ) ); ?></strong></span>
+			<span class="tbreg-pdf-font-name"><span class="dashicons dashicons-editor-textcolor" aria-hidden="true"></span> <strong data-tbreg-font-name><?php echo esc_html( '' !== $file ? $file : ( in_array( $key, array( 'header', 'subtitle' ), true ) ? __( 'La misma del título', 'toolsbox-registros' ) : __( 'DejaVu Sans (incluida)', 'toolsbox-registros' ) ) ); ?></strong></span>
 			<span class="tbreg-pdf-logo-actions">
 				<button type="button" class="button" data-tbreg-font="choose"><?php esc_html_e( 'Subir o elegir fuente .ttf', 'toolsbox-registros' ); ?></button>
-				<button type="button" class="button-link" data-tbreg-font="remove"<?php echo 0 === $id ? ' hidden' : ''; ?>><?php echo esc_html( 'header' === $key ? __( 'Usar la del título', 'toolsbox-registros' ) : __( 'Usar la incluida', 'toolsbox-registros' ) ); ?></button>
+				<button type="button" class="button-link" data-tbreg-font="remove"<?php echo 0 === $id ? ' hidden' : ''; ?>><?php echo esc_html( in_array( $key, array( 'header', 'subtitle' ), true ) ? __( 'Usar la del título', 'toolsbox-registros' ) : __( 'Usar la incluida', 'toolsbox-registros' ) ); ?></button>
 			</span>
 		</div>
 		<?php

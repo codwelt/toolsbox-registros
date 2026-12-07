@@ -16,6 +16,8 @@ final class PdfDesign {
 	public const TEMPLATES = array( 'receipt', 'enrollment' );
 	/** Tamaños del título; 0 es automático. */
 	public const TITLE_SIZES = array( 0, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 32, 36, 40 );
+	/** Orden de bloques del formato por secciones. */
+	public const BLOCK_ORDER = array( 'fields', 'office', 'intro', 'logistics', 'conditions', 'terms', 'consent', 'closing', 'signatures' );
 	/**
 	 * Valores por defecto, compatibles con formularios anteriores.
 	 *
@@ -25,6 +27,12 @@ final class PdfDesign {
 		return array(
 			'template'           => 'receipt',
 			'page_format'        => 'letter',
+			'page_size'          => 'letter',
+			'page_height'        => 792,
+			'background_fit'     => 'page',
+			'block_order'        => array( 'fields', 'logistics', 'conditions', 'intro', 'terms', 'office', 'consent', 'closing', 'signatures' ),
+			'page_numbers'       => true,
+			'intro_title'        => __( 'Información', 'toolsbox-registros' ),
 			'top_margin'         => 58,
 			'bottom_margin'      => 16,
 			'field_padding'      => 22,
@@ -37,6 +45,9 @@ final class PdfDesign {
 			'logo_id'            => 0,
 			'title'              => '',
 			'title_font_id'      => 0,
+			'fallback_font_id'   => 0,
+			'body_font_id'       => 0,
+			'section_font_id'    => 0,
 			'title_size'         => 0,
 			'title_color'        => '',
 			'title_bold'         => true,
@@ -53,11 +64,23 @@ final class PdfDesign {
 			'header_bold'        => false,
 			'header_all_pages'   => false,
 			'subtitle'           => '',
+			'show_form_title'    => true,
+			'subtitle_font_id'   => 0,
+			'subtitle_size'      => 0,
+			'subtitle_color'     => '',
+			'subtitle_bold'      => false,
+			'subtitle_uppercase' => true,
+			'highlight_color'    => '',
 			'intro'              => '',
 			'terms'              => '',
 			'office_fields'      => '',
 			'signatures'         => __( "Nombre(s) y apellidos del estudiante\nNombre(s) y apellidos del acudiente", 'toolsbox-registros' ),
 			'footer'             => '',
+			'closing_text'       => '',
+			'office_style'       => 'box',
+			'office_title'       => __( 'Espacio de uso exclusivo de la institución', 'toolsbox-registros' ),
+			'office_label_size'  => 0,
+			'signature_style'    => 'box',
 			'show_options'       => true,
 			'photo_box'          => true,
 			'watermark'          => false,
@@ -82,24 +105,35 @@ final class PdfDesign {
 				$result[ $name ] = PdfStyle::normalize( $value );
 				continue;
 			}
+			if ( 'block_order' === $name ) {
+				if ( ! is_array( $value ) || array_values( $value ) !== $value || array_diff( $value, self::BLOCK_ORDER ) || count( array_unique( $value ) ) !== count( $value ) ) {
+					throw new \InvalidArgumentException( esc_html__( 'El orden de las partes del PDF no es válido.', 'toolsbox-registros' ) );
+				}
+				$default_order   = $default;
+				$result[ $name ] = array_values( array_merge( $value, array_diff( $default_order, $value ) ) );
+				continue;
+			}
 			if ( is_bool( $default ) ) {
 				if ( ! is_bool( $value ) ) {
 					throw new \InvalidArgumentException( esc_html__( 'Las opciones del diseño del PDF deben ser booleanas.', 'toolsbox-registros' ) );
 				}
 			} elseif ( is_int( $default ) ) {
 				if ( ! is_int( $value ) || $value < 0 ) {
-					throw new \InvalidArgumentException( esc_html__( 'El logo del PDF no es válido.', 'toolsbox-registros' ) );
+					throw new \InvalidArgumentException( esc_html__( 'Un tamaño, una posición o una fuente del PDF no es válido.', 'toolsbox-registros' ) );
 				}
-				if ( in_array( $name, array( 'title_size', 'header_size' ), true ) && ! in_array( $value, self::TITLE_SIZES, true ) ) {
+				if ( 'page_height' === $name && ( $value < 792 || $value > 2000 ) ) {
+					throw new \InvalidArgumentException( esc_html__( 'El alto personalizado de la página debe estar entre 792 y 2000 pt.', 'toolsbox-registros' ) );
+				}
+				if ( in_array( $name, array( 'title_size', 'header_size', 'subtitle_size' ), true ) && ! in_array( $value, self::TITLE_SIZES, true ) ) {
 					throw new \InvalidArgumentException( esc_html__( 'El tamaño del título del PDF no es válido.', 'toolsbox-registros' ) );
 				}
 				if ( ( 'header_top' === $name && $value > 400 ) || ( 'header_margin' === $name && $value > 200 ) ) {
 					throw new \InvalidArgumentException( esc_html__( 'La posición del nombre del curso en el encabezado no es válida.', 'toolsbox-registros' ) );
 				}
-			} elseif ( 'title_color' === $name ) {
+			} elseif ( in_array( $name, array( 'title_color', 'subtitle_color', 'highlight_color' ), true ) ) {
 				// Vacío: el título usa el color principal (blanco sobre la banda de color).
 				if ( ! is_string( $value ) || ( '' !== $value && 7 !== strlen( (string) sanitize_hex_color( $value ) ) ) ) {
-					throw new \InvalidArgumentException( esc_html__( 'El color del título del PDF no es válido.', 'toolsbox-registros' ) );
+					throw new \InvalidArgumentException( esc_html__( 'El color del texto del PDF no es válido.', 'toolsbox-registros' ) );
 				}
 				$value = '' === $value ? '' : strtolower( (string) sanitize_hex_color( $value ) );
 			} else {
@@ -107,7 +141,7 @@ final class PdfDesign {
 					throw new \InvalidArgumentException( esc_html__( 'Los textos del diseño del PDF deben ser cadenas.', 'toolsbox-registros' ) );
 				}
 				$value = str_ends_with( $name, '_color' ) ? (string) sanitize_hex_color( $value ) : sanitize_textarea_field( $value );
-				if ( ( str_ends_with( $name, '_color' ) && 7 !== strlen( $value ) ) || ( 'template' === $name && ! in_array( $value, self::TEMPLATES, true ) ) || ( 'page_format' === $name && ! in_array( $value, array( 'letter', 'japanese' ), true ) ) || ( 'page_background' === $name && ! in_array( $value, array( 'none', 'codwelt', 'custom' ), true ) ) || ( 'text_alignment' === $name && ! in_array( $value, array( 'left', 'center', 'right' ), true ) ) || ( 'title_alignment' === $name && ! in_array( $value, array( 'left', 'center', 'right' ), true ) ) || ( 'header_alignment' === $name && ! in_array( $value, array( 'left', 'center', 'right' ), true ) ) || ( 'header_field' === $name && ! preg_match( '/^[A-Za-z0-9_-]{0,64}$/', $value ) ) ) {
+				if ( ( str_ends_with( $name, '_color' ) && 7 !== strlen( $value ) ) || ( 'template' === $name && ! in_array( $value, self::TEMPLATES, true ) ) || ( 'page_format' === $name && ! in_array( $value, array( 'letter', 'japanese' ), true ) ) || ( 'page_size' === $name && ! in_array( $value, array( 'letter', 'legal', 'oficio', 'a4', 'custom' ), true ) ) || ( 'background_fit' === $name && ! in_array( $value, array( 'page', 'top' ), true ) ) || ( 'page_background' === $name && ! in_array( $value, array( 'none', 'codwelt', 'custom' ), true ) ) || ( 'text_alignment' === $name && ! in_array( $value, array( 'left', 'center', 'right' ), true ) ) || ( 'title_alignment' === $name && ! in_array( $value, array( 'left', 'center', 'right' ), true ) ) || ( 'header_alignment' === $name && ! in_array( $value, array( 'left', 'center', 'right' ), true ) ) || ( 'office_style' === $name && ! in_array( $value, array( 'box', 'lines' ), true ) ) || ( 'signature_style' === $name && ! in_array( $value, array( 'box', 'lines' ), true ) ) || ( 'header_field' === $name && ! preg_match( '/^[A-Za-z0-9_-]{0,64}$/', $value ) ) ) {
 					throw new \InvalidArgumentException( esc_html__( 'La plantilla o un color del PDF no es válido.', 'toolsbox-registros' ) );
 				}
 			}
@@ -117,6 +151,24 @@ final class PdfDesign {
 			throw new \InvalidArgumentException( esc_html__( 'Selecciona una imagen para el membrete personalizado.', 'toolsbox-registros' ) );
 		}
 		return $result;
+	}
+	/**
+	 * Devuelve las dimensiones físicas de la página.
+	 *
+	 * @param array<string,mixed> $design Diseño normalizado.
+	 * @return array{0:float,1:float}
+	 */
+	public static function page_dimensions( array $design ): array {
+		$dimensions = array(
+			'letter' => array( 612.0, 792.0 ),
+			'legal'  => array( 612.0, 1008.0 ),
+			'oficio' => array( 612.0, 936.0 ),
+			'a4'     => array( 595.28, 841.89 ),
+		);
+		if ( 'custom' === ( $design['page_size'] ?? 'letter' ) ) {
+			return array( 612.0, (float) $design['page_height'] );
+		}
+		return $dimensions[ $design['page_size'] ?? 'letter' ] ?? $dimensions['letter'];
 	}
 	/**
 	 * Convierte #rrggbb al formato RGB interno del PDF.

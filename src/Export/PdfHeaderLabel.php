@@ -62,6 +62,19 @@ final class PdfHeaderLabel {
 	 */
 	public static function resolve( Form $form, array $design, array $values ): string {
 		$key = (string) ( $design['header_field'] ?? '' );
+		return self::resolve_field( $form, $key, $values, (string) ( $design['header_map'] ?? '' ) );
+	}
+
+	/**
+	 * Resuelve la respuesta de un campo usando sus etiquetas de opción.
+	 *
+	 * @param Form                $form   Formulario.
+	 * @param string              $key    Clave del campo.
+	 * @param array<string,mixed> $values Respuestas.
+	 * @param string              $map     Equivalencias.
+	 * @return string
+	 */
+	public static function resolve_field( Form $form, string $key, array $values, string $map = '' ): string {
 		if ( '' === $key || ! isset( $values[ $key ] ) ) {
 			return '';
 		}
@@ -89,7 +102,7 @@ final class PdfHeaderLabel {
 					break;
 				}
 			}
-			$labels[] = self::mapped( $label, $value, (string) ( $design['header_map'] ?? '' ) );
+			$labels[] = self::mapped( $label, $value, $map );
 		}
 		return trim( implode( ' · ', $labels ) );
 	}

@@ -53,6 +53,11 @@ final class PdfStyle {
 				'type'    => 'bool',
 				'default' => true,
 			),
+			'section_title_alignment'  => array(
+				'type'    => 'choice',
+				'default' => 'inherit',
+				'choices' => array( 'inherit', 'left', 'center', 'right' ),
+			),
 			'section_title_radius'     => array(
 				'type'    => 'number',
 				'default' => 5,
@@ -140,6 +145,11 @@ final class PdfStyle {
 				'type'    => 'choice',
 				'default' => 'underline',
 				'choices' => array( 'underline', 'inline', 'box' ),
+			),
+			'input_label_position'     => array(
+				'type'    => 'choice',
+				'default' => 'above',
+				'choices' => array( 'above', 'inline' ),
 			),
 			'label_color'              => array(
 				'type'     => 'color',
@@ -295,6 +305,40 @@ final class PdfStyle {
 				'min'     => 0,
 				'max'     => 20,
 			),
+			'info_alignment'           => array(
+				'type'    => 'choice',
+				'default' => 'inherit',
+				'choices' => array( 'inherit', 'left', 'justify', 'center' ),
+			),
+			'info_text_size'           => array(
+				'type'    => 'number',
+				'default' => 0,
+				'min'     => 0,
+				'max'     => 14,
+			),
+			'info_line_height'         => array(
+				'type'    => 'number',
+				// 0 = automático (tamaño + 2,5 pt, como antes); de 1,0 a 2,0 = proporción del tamaño.
+				'default' => 0,
+				'min'     => 0,
+				'max'     => 2.0,
+			),
+			'info_paragraph_gap'       => array(
+				'type'    => 'number',
+				'default' => 0,
+				'min'     => 0,
+				'max'     => 20,
+			),
+			'text_card_border_color'   => array(
+				'type'    => 'color',
+				'default' => '',
+			),
+			'text_card_border_width'   => array(
+				'type'    => 'number',
+				'default' => 0,
+				'min'     => 0,
+				'max'     => 4,
+			),
 		);
 	}
 
@@ -426,6 +470,7 @@ final class PdfStyle {
 				'group_title_radius'       => 0,
 				'group_title_alignment'    => 'left',
 				'input_style'              => 'inline',
+				'input_label_position'     => 'inline',
 				'label_color'              => '#333333',
 				'label_size'               => 7.5,
 				'label_uppercase'          => true,

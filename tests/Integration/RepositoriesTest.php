@@ -150,7 +150,7 @@ final class RepositoriesTest extends TestCase {
 		$this->assertSame( $form->settings(), $saved->settings() );
 		$_GET['id'] = (string) $saved->id(); ob_start(); $editor->render(); $html = ob_get_clean();
 		$this->assertSame( 8, substr_count( $html, 'class="tbreg-settings-card postbox"' ) );
-		$this->assertSame( 3, substr_count( $html, 'data-tbreg-merge-target=' ) );
+		$this->assertSame( 5, substr_count( $html, 'data-tbreg-merge-target=' ) ); // Notificaciones (3) + título y subtítulo del PDF.
 		$this->assertStringContainsString( 'El envío de correos llega en la próxima versión', $html );
 		$this->assertStringNotContainsString( 'notify_admin][body]', $html );
 		$directory = getenv( 'TBREG_EDITOR_FIXTURE_DIR' );
